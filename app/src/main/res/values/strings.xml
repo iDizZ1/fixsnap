@@ -1,3 +1,111 @@
 <resources>
     <string name="app_name">fixsnap</string>
+
+    <!-- 00 · UI Kit & General Components -->
+    <string name="uikit_title">Слепок — UI-кит</string>
+    <string name="uikit_subtitle">Цвета, типографика, компоненты</string>
+    <string name="uikit_section_colors">ЦВЕТА</string>
+    <string name="uikit_section_typography">ТИПОГРАФИКА · Inter</string>
+    <string name="uikit_section_components">КОМПОНЕНТЫ</string>
+    <string name="uikit_section_icons">ИКОНКИ</string>
+    <string name="uikit_section_grid">СЕТКА</string>
+    <string name="uikit_primary_button">Основная кнопка</string>
+    <string name="uikit_secondary_button">Вторичная</string>
+    <string name="uikit_ai_button">AI</string>
+    <string name="uikit_status_good">Хорошее</string>
+    <string name="uikit_status_worn">Износ</string>
+    <string name="uikit_status_damaged">Повреждение</string>
+    <string name="uikit_status_ai_percentage">AI 94%</string>
+
+    <!-- n15k · Service States -->
+    <string name="service_states_title">Служебные состояния</string>
+    <string name="service_states_subtitle">Пустые экраны, загрузка, ошибки, подтверждения</string>
+    <string name="service_states_empty_section">ПУСТЫЕ СОСТОЯНИЯ</string>
+    <string name="service_states_loading_section">ЗАГРУЗКА</string>
+    <string name="service_states_errors_section">ОШИБКИ</string>
+    <string name="service_states_confirmations_section">ПОДТВЕРЖДЕНИЯ ПЕРЕД НЕОБРАТИМЫМ ДЕЙСТВИЕМ</string>
+
+    <!-- Empty States -->
+    <string name="empty_no_acts_title">Пока нет актов</string>
+    <string name="empty_no_acts_body1">Акт появится, когда</string>
+    <string name="empty_no_acts_body2">обе стороны подпишут опись</string>
+    <string name="empty_to_properties">К объектам</string>
+
+    <string name="empty_no_requests_title">Заявок нет</string>
+    <string name="empty_no_requests_body1">Если что-то сломается,</string>
+    <string name="empty_no_requests_body2">сфотографируйте поломку</string>
+    <string name="empty_report_problem">Сообщить о проблеме</string>
+
+    <string name="empty_no_consultations_title">Консультаций пока нет</string>
+    <string name="empty_no_consultations_body1">AI оценит сложность</string>
+    <string name="empty_no_consultations_body2">и стоимость мастера</string>
+    <string name="empty_ask_ai">Спросить AI</string>
+
+    <!-- Loading -->
+    <string name="loading_looking_at_photo">Смотрим на фото…</string>
+    <string name="loading_room_comparison">Сравнение по комнатам</string>
+    <string name="loading_living_room">Гостиная</string>
+    <string name="loading_kitchen">Кухня</string>
+
+    <!-- Error Banners -->
+    <string name="error_no_network_title">Нет сети</string>
+    <string name="error_no_network_subtitle">Фото загрузятся при появлении сети</string>
+    <string name="error_photo_failed_title">Фото не загрузилось</string>
+    <string name="error_photo_failed_subtitle">Проверьте сеть и повторите</string>
+    <string name="error_retry">Повторить</string>
+
+    <string name="error_ai_unavailable_title">AI сейчас недоступен</string>
+    <string name="error_ai_unavailable_line1">Заявка сохранена без анализа —</string>
+    <string name="error_ai_unavailable_line2">владелец увидит фото и описание.</string>
+    <string name="error_ai_unavailable_line3">Повторим анализ автоматически.</string>
+
+    <string name="error_invalid_sms_code">Неверный SMS-код</string>
+    <string name="error_invalid_sms_attempts">Код неверный. Осталось 2 попытки</string>
+
+    <string name="error_invite_expired_title">Приглашение устарело</string>
+    <string name="error_invite_expired_subtitle">Срок кода истёк (72 часа)</string>
+    <string name="error_invite_expired_hint">Попросите владельца прислать новый</string>
+    <string name="error_request">Запросить</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_sign_act_title">Подписать акт?</string>
+    <string name="dialog_sign_act_line1">После второй подписи</string>
+    <string name="dialog_sign_act_line2">опись не меняется</string>
+    <string name="dialog_sign">Подписать</string>
+    <string name="dialog_cancel">Отмена</string>
+
+    <string name="dialog_delete_balcony_title">Удалить «Балкон»?</string>
+    <string name="dialog_delete_balcony_line1">Удалятся 4 предмета</string>
+    <string name="dialog_delete_balcony_line2">и 16 фото комнаты</string>
+    <string name="dialog_delete">Удалить</string>
+
+    <string name="dialog_revoke_signature_title">Отозвать подпись?</string>
+    <string name="dialog_revoke_signature_line1">Анна К. ещё не подписала —</string>
+    <string name="dialog_revoke_signature_line2">акт вернётся в черновик</string>
+    <string name="dialog_revoke">Отозвать</string>
+
+    <!-- n15d · Errors Screen -->
+    <string name="n15d_room_kitchen">Кухня</string>
+    <string name="n15d_offline_banner_title">Нет сети</string>
+    <string name="n15d_offline_banner_subtitle">Фото сохранены на телефоне со временем съёмки</string>
+    <string name="n15d_items_header">Предметы</string>
+    <string name="n15d_item_sink">Мойка и сифон</string>
+    <string name="n15d_item_stove">Плита</string>
+    <string name="n15d_item_fridge">Холодильник</string>
+    <string name="n15d_item_cabinets">Шкафы</string>
+    <string name="n15d_status_uploaded">Загружено</string>
+    <string name="n15d_status_waiting_network">Ждёт сети</string>
+    <string name="n15d_status_photos_in_queue">2 фото в очереди</string>
+    <string name="n15d_status_error_retry">Ошибка · Повторить</string>
+    <string name="n15d_upload_pending_title">4 фото ждут загрузки</string>
+    <string name="n15d_upload_pending_subtitle">Серверный таймстамп поставим при загрузке</string>
+    <string name="n15d_upload_progress">0 из 4</string>
+    <string name="n15d_upload_failed_title">1 фото не загрузилось</string>
+    <string name="n15d_upload_failed_subtitle">Холодильник · ошибка сервера</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_properties">Объекты</string>
+    <string name="nav_acts">Акты</string>
+    <string name="nav_ai">AI</string>
+    <string name="nav_profile">Профиль</string>
 </resources>
