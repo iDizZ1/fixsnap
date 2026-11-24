@@ -1,0 +1,3 @@
+Inter — Copyright 2016-2023 The Inter Project Authors (https://github.com/rsms/inter).
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+Шрифт лежит в app/src/main/res/font/. Лицензия разрешает встраивание в приложения.
