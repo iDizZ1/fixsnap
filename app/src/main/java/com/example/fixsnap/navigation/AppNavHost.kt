@@ -6,6 +6,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.fixsnap.feature.errors.ErrorsPreviewData
+import com.example.fixsnap.feature.errors.ErrorsScreen
 import com.example.fixsnap.ui.components.PlaceholderScreen
 
 @Composable
@@ -20,7 +22,12 @@ fun AppNavHost(
         modifier = modifier
     ) {
         // G0 · Фундамент: компоненты и сервисные состояния
-        composable(Routes.ERRORS_OFFLINE) { PlaceholderScreen("n15d · Ошибки: офлайн и загрузка") }
+        composable(Routes.ERRORS_OFFLINE) {
+            ErrorsScreen(
+                state = ErrorsPreviewData.Default,
+                onAction = {},
+            )
+        }
 
         // G1 · Онбординг и вход
         composable(Routes.ONBOARDING) { PlaceholderScreen("01 · Онбординг и выбор роли") }
