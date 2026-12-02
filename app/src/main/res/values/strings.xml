@@ -17,6 +17,43 @@
     <string name="uikit_status_damaged">Повреждение</string>
     <string name="uikit_status_ai_percentage">AI 94%</string>
 
+    <string name="uikit_color_primary">Primary</string>
+    <string name="uikit_hex_primary">#2F5BFF</string>
+    <string name="uikit_color_primarylight">Primary Light</string>
+    <string name="uikit_hex_primarylight">#E8EEFF</string>
+    <string name="uikit_color_ai">AI</string>
+    <string name="uikit_hex_ai">#7B4DFF</string>
+    <string name="uikit_color_ailight">AI Light</string>
+    <string name="uikit_hex_ailight">#F1ECFF</string>
+    <string name="uikit_color_ink">Ink</string>
+    <string name="uikit_hex_ink">#0E1525</string>
+    <string name="uikit_color_muted">Muted</string>
+    <string name="uikit_hex_muted">#6B7385</string>
+    <string name="uikit_color_success">Success</string>
+    <string name="uikit_hex_success">#12A150</string>
+    <string name="uikit_color_warning">Warning</string>
+    <string name="uikit_hex_warning">#D97F00</string>
+    <string name="uikit_color_danger">Danger</string>
+    <string name="uikit_hex_danger">#E5484D</string>
+    <string name="uikit_color_background">Background</string>
+    <string name="uikit_hex_background">#F4F5F9</string>
+    <string name="uikit_color_line">Line</string>
+    <string name="uikit_hex_line">#E3E6EE</string>
+    <string name="uikit_color_detect">Detect</string>
+    <string name="uikit_hex_detect">#3DDC97</string>
+    <string name="uikit_type_h1">H1 · 28 / ExtraBold</string>
+    <string name="uikit_type_h2">H2 · 22 / ExtraBold</string>
+    <string name="uikit_type_h3">H3 · 17 / SemiBold</string>
+    <string name="uikit_type_body">Body · 15 / Regular</string>
+    <string name="uikit_type_caption">Caption · 12 / Medium</string>
+    <string name="uikit_owner_initials">ИП</string>
+    <string name="uikit_tenant_initials">АК</string>
+    <string name="uikit_timestamp">20.10.2026 · 14:32:07</string>
+    <string name="uikit_grid_frame">Экран 390 × 844 (iPhone 14/15)</string>
+    <string name="uikit_grid_spacing">Поля 16 · карточки r16–20 · шаг 8</string>
+    <string name="uikit_grid_controls">Таб-бар 84 · кнопки 48–56</string>
+    <string name="service_states_example_sms">481207</string>
+
     <!-- n15k · Service States -->
     <string name="service_states_title">Служебные состояния</string>
     <string name="service_states_subtitle">Пустые экраны, загрузка, ошибки, подтверждения</string>
@@ -99,7 +136,7 @@
     <string name="n15d_status_error_retry">Ошибка · Повторить</string>
     <string name="n15d_upload_pending_title">4 фото ждут загрузки</string>
     <string name="n15d_upload_pending_subtitle">Серверный таймстамп поставим при загрузке</string>
-    <string name="n15d_upload_progress">0 из 4</string>
+    <string name="n15d_upload_progress">%1$d из %2$d</string>
     <string name="n15d_upload_failed_title">1 фото не загрузилось</string>
     <string name="n15d_upload_failed_subtitle">Холодильник · ошибка сервера</string>
 

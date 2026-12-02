@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Warning
@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -87,7 +86,7 @@ fun ErrorsScreen(
 
                 IconButton(onClick = { onAction(ErrorsAction.OnMoreClick) }) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
+                        imageVector = Icons.Rounded.MoreHoriz,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
@@ -124,7 +123,7 @@ fun ErrorsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.n15d_items_header),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Spacer(modifier = Modifier.width(Spacing.X2))
@@ -180,7 +179,7 @@ fun ErrorsScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(Spacing.X8)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
@@ -218,6 +217,7 @@ fun ErrorsScreen(
 
                             LinearProgressIndicator(
                                 progress = { progress },
+                                drawStopIndicator = {},
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(6.dp)
@@ -229,7 +229,7 @@ fun ErrorsScreen(
                             Spacer(modifier = Modifier.width(Spacing.X2))
 
                             Text(
-                                text = stringResource(R.string.n15d_upload_progress),
+                                text = stringResource(R.string.n15d_upload_progress, state.uploadedPendingCount, state.totalPendingUploads),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = AppTheme.extra.muted,
                             )
@@ -293,7 +293,7 @@ private fun ErrorItemCard(
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(Spacing.X2),
         ) {
             PhotoPlaceholder(
                 modifier = Modifier
@@ -309,9 +309,9 @@ private fun ErrorItemCard(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(8.dp)
+                                        .padding(Spacing.X2)
                                         .clip(PillShape)
-                                        .background(Color.Black.copy(alpha = 0.6f))
+                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -319,14 +319,14 @@ private fun ErrorItemCard(
                                         Icon(
                                             imageVector = Icons.Rounded.AccessTime,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = MaterialTheme.colorScheme.surface,
                                             modifier = Modifier.size(12.dp),
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = stringResource(R.string.n15d_status_waiting_network),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.surface,
                                         )
                                     }
                                 }
@@ -343,7 +343,7 @@ private fun ErrorItemCard(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
+                                        .background(MaterialTheme.colorScheme.surface)
                                         .clickable(onClick = onRetryClick),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -404,7 +404,7 @@ private fun ErrorItemCard(
 fun ErrorsScreenPreview() {
     FixsnapTheme {
         ErrorsScreen(
-            state = ErrorsPreviewData.Default,
+            state = ErrorsPreviewData.defaultState(),
             onAction = {},
         )
     }

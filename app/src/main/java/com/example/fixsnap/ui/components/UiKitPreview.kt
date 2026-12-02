@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
@@ -66,8 +72,8 @@ fun UiKitContent(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.White),
-        color = Color.White,
+            .background(MaterialTheme.colorScheme.surface),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -103,18 +109,18 @@ fun UiKitContent(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                ColorSwatch("Primary", Palette.Primary, "#2F5BFF")
-                ColorSwatch("Primary Light", Palette.PrimaryLight, "#E8EEFF")
-                ColorSwatch("AI", Palette.Ai, "#7B4DFF")
-                ColorSwatch("AI Light", Palette.AiLight, "#F1ECFF")
-                ColorSwatch("Ink", Palette.Ink, "#0E1525")
-                ColorSwatch("Muted", Palette.Muted, "#6B7385")
-                ColorSwatch("Success", Palette.Success, "#12A150")
-                ColorSwatch("Warning", Palette.Warning, "#D97F00")
-                ColorSwatch("Danger", Palette.Danger, "#E5484D")
-                ColorSwatch("Background", Palette.Background, "#F4F5F9")
-                ColorSwatch("Line", Palette.Line, "#E3E6EE")
-                ColorSwatch("Detect", Palette.Detect, "#3DDC97")
+                ColorSwatch(stringResource(R.string.uikit_color_primary), Palette.Primary, stringResource(R.string.uikit_hex_primary))
+                ColorSwatch(stringResource(R.string.uikit_color_primarylight), Palette.PrimaryLight, stringResource(R.string.uikit_hex_primarylight))
+                ColorSwatch(stringResource(R.string.uikit_color_ai), Palette.Ai, stringResource(R.string.uikit_hex_ai))
+                ColorSwatch(stringResource(R.string.uikit_color_ailight), Palette.AiLight, stringResource(R.string.uikit_hex_ailight))
+                ColorSwatch(stringResource(R.string.uikit_color_ink), Palette.Ink, stringResource(R.string.uikit_hex_ink))
+                ColorSwatch(stringResource(R.string.uikit_color_muted), Palette.Muted, stringResource(R.string.uikit_hex_muted))
+                ColorSwatch(stringResource(R.string.uikit_color_success), Palette.Success, stringResource(R.string.uikit_hex_success))
+                ColorSwatch(stringResource(R.string.uikit_color_warning), Palette.Warning, stringResource(R.string.uikit_hex_warning))
+                ColorSwatch(stringResource(R.string.uikit_color_danger), Palette.Danger, stringResource(R.string.uikit_hex_danger))
+                ColorSwatch(stringResource(R.string.uikit_color_background), Palette.Background, stringResource(R.string.uikit_hex_background))
+                ColorSwatch(stringResource(R.string.uikit_color_line), Palette.Line, stringResource(R.string.uikit_hex_line))
+                ColorSwatch(stringResource(R.string.uikit_color_detect), Palette.Detect, stringResource(R.string.uikit_hex_detect))
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -130,15 +136,15 @@ fun UiKitContent(modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("H1 · 28 / ExtraBold", style = MaterialTheme.typography.headlineLarge)
+                    Text(stringResource(R.string.uikit_type_h1), style = MaterialTheme.typography.headlineLarge)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("H2 · 22 / ExtraBold", style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.uikit_type_h2), style = MaterialTheme.typography.headlineMedium)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("H3 · 17 / SemiBold", style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.uikit_type_h3), style = MaterialTheme.typography.titleLarge)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Body · 15 / Regular", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.uikit_type_body), style = MaterialTheme.typography.bodyLarge)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Caption · 12 / Medium", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.uikit_type_caption), style = MaterialTheme.typography.bodySmall)
                 }
 
                 Spacer(modifier = Modifier.width(24.dp))
@@ -204,11 +210,48 @@ fun UiKitContent(modifier: Modifier = Modifier) {
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(initials = "ИП", backgroundColor = Palette.Primary)
+                        Avatar(initials = stringResource(R.string.uikit_owner_initials), backgroundColor = Palette.Primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Avatar(initials = "АК", backgroundColor = Palette.Ai)
+                        Avatar(initials = stringResource(R.string.uikit_tenant_initials), backgroundColor = Palette.Ai)
                         Spacer(modifier = Modifier.width(16.dp))
-                        TimestampBadge(timestamp = "20.10.2026 · 14:32:07")
+                        TimestampBadge(timestamp = stringResource(R.string.uikit_timestamp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(Spacing.X8))
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X6)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.X1)) {
+                    Text(stringResource(R.string.uikit_section_grid), style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.uikit_grid_frame), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.uikit_grid_spacing), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.uikit_grid_controls), style = MaterialTheme.typography.bodyMedium)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.X2)) {
+                    Text(stringResource(R.string.uikit_section_icons), style = MaterialTheme.typography.labelMedium)
+                    val icons = listOf(
+                        Icons.Rounded.CameraAlt,
+                        Icons.Rounded.Home,
+                        Icons.Rounded.Description,
+                        Icons.Rounded.Person,
+                        Icons.Rounded.AutoAwesome,
+                        Icons.Rounded.AccessTime,
+                        Icons.Rounded.LocationOn,
+                        Icons.Rounded.Build,
+                        Icons.AutoMirrored.Rounded.MenuBook,
+                        Icons.Rounded.Notifications,
+                        Icons.Rounded.Lock,
+                        Icons.Rounded.Edit,
+                        Icons.Rounded.Shield,
+                        Icons.Rounded.WaterDrop,
+                        Icons.Rounded.Warning,
+                        Icons.Rounded.Image,
+                        Icons.Rounded.Upload,
+                        Icons.Rounded.Download,
+                    )
+                    icons.chunked(9).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X3)) {
+                            row.forEach { Icon(it, contentDescription = null, modifier = Modifier.size(Spacing.X5)) }
+                        }
                     }
                 }
             }
@@ -221,7 +264,7 @@ private fun ColorSwatch(name: String, color: Color, hex: String) {
     Column {
         Box(
             modifier = Modifier
-                .size(width = 104.dp, height = 56.dp)
+                .size(width = 103.dp, height = 56.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(color)
                 .border(1.dp, Palette.Line, RoundedCornerShape(12.dp)),
@@ -241,8 +284,8 @@ fun ServiceStatesContent(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.White),
-        color = Color.White,
+            .background(MaterialTheme.colorScheme.surface),
+        color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -319,36 +362,23 @@ fun ServiceStatesContent(modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 SkeletonListCard(modifier = Modifier.width(336.dp))
 
-                Column(modifier = Modifier.width(328.dp)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = AppShapes.medium,
-                        color = Palette.Background,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(AppTheme.extra.ai),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.X3)) {
+                    Surface(shape = AppShapes.medium, color = Palette.Background) {
+                        Column(Modifier.fillMaxWidth().padding(Spacing.X4), verticalArrangement = Arrangement.spacedBy(Spacing.X2)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = Palette.Ai)
+                                Spacer(Modifier.width(Spacing.X2))
+                                Text(stringResource(R.string.loading_looking_at_photo), style = MaterialTheme.typography.titleMedium, color = Palette.Ai)
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(R.string.loading_looking_at_photo),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AppTheme.extra.ai,
-                            )
+                            SkeletonBox(Modifier.fillMaxWidth(.8f).height(Spacing.X2))
+                            SkeletonBox(Modifier.fillMaxWidth(.6f).height(Spacing.X2))
+                        }
+                    }
+                    Surface(shape = AppShapes.medium, color = Palette.Background) {
+                        Column(Modifier.fillMaxWidth().padding(Spacing.X4), verticalArrangement = Arrangement.spacedBy(Spacing.X2)) {
+                            Text(stringResource(R.string.loading_room_comparison), style = MaterialTheme.typography.titleSmall)
+                            RoomProgress(stringResource(R.string.loading_living_room), 1f, Palette.Success)
+                            RoomProgress(stringResource(R.string.loading_kitchen), .6f, Palette.Ai)
                         }
                     }
                 }
@@ -366,24 +396,29 @@ fun ServiceStatesContent(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.width(400.dp),
-            ) {
-                OfflineBanner(
-                    title = stringResource(R.string.error_no_network_title),
-                    subtitle = stringResource(R.string.error_no_network_subtitle),
-                )
-                UploadErrorBanner(
-                    title = stringResource(R.string.error_photo_failed_title),
-                    subtitle = stringResource(R.string.error_photo_failed_subtitle),
-                    actionText = stringResource(R.string.error_retry),
-                    onActionClick = {},
-                )
-                AiUnavailableBanner(
-                    title = stringResource(R.string.error_ai_unavailable_title),
-                    body = "${stringResource(R.string.error_ai_unavailable_line1)}\n${stringResource(R.string.error_ai_unavailable_line2)}\n${stringResource(R.string.error_ai_unavailable_line3)}",
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X4)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.X3)) {
+                    OfflineBanner(
+                        title = stringResource(R.string.error_no_network_title),
+                        subtitle = stringResource(R.string.error_no_network_subtitle),
+                    )
+                    UploadErrorBanner(
+                        title = stringResource(R.string.error_photo_failed_title),
+                        subtitle = stringResource(R.string.error_photo_failed_subtitle),
+                        actionText = stringResource(R.string.error_retry),
+                        onActionClick = {},
+                    )
+                    Text(stringResource(R.string.error_invite_expired_title), style = MaterialTheme.typography.bodySmall)
+                    ExpiredInviteNotice(onRequest = {})
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.X3)) {
+                    AiUnavailableBanner(
+                        title = stringResource(R.string.error_ai_unavailable_title),
+                        body = "${stringResource(R.string.error_ai_unavailable_line1)}\n${stringResource(R.string.error_ai_unavailable_line2)}\n${stringResource(R.string.error_ai_unavailable_line3)}",
+                    )
+                    Text(stringResource(R.string.error_invalid_sms_code), style = MaterialTheme.typography.bodySmall)
+                    InvalidSmsCode(code = stringResource(R.string.service_states_example_sms))
+                }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -438,6 +473,16 @@ fun ServiceStatesContent(modifier: Modifier = Modifier) {
                     buttonStyle = ConfirmButtonStyle.DARK,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RoomProgress(name: String, fraction: Float, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.width(84.dp), style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(com.example.fixsnap.ui.theme.PillShape).background(Palette.Line)) {
+            Spacer(Modifier.fillMaxWidth(fraction).height(6.dp).background(color))
         }
     }
 }

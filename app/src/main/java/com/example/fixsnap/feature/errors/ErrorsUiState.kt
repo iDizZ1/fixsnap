@@ -17,16 +17,12 @@ data class ErrorItemUiState(
 )
 
 data class ErrorsUiState(
-    val roomName: String = "Кухня",
+    val roomName: String,
     val isOffline: Boolean = true,
     val totalItemsCount: Int = 9,
     val items: List<ErrorItemUiState> = emptyList(),
-    val pendingUploadsCount: Int = 4,
     val totalPendingUploads: Int = 4,
     val uploadedPendingCount: Int = 0,
-    val failedPhotoCount: Int = 1,
-    val failedPhotoItemName: String = "Холодильник",
-    val failedPhotoErrorMessage: String = "ошибка сервера",
     val selectedTab: BottomTab = BottomTab.PROPERTIES,
 )
 

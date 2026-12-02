@@ -1,5 +1,11 @@
 package com.example.fixsnap.ui.components
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.ui.res.stringResource
+import com.example.fixsnap.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.fixsnap.ui.theme.AppShapes
 import com.example.fixsnap.ui.theme.AppTheme
@@ -37,26 +42,26 @@ fun OfflineBanner(
         color = MaterialTheme.colorScheme.onBackground, // Ink #0E1525
     ) {
         Row(
-            modifier = Modifier.padding(Spacing.X4),
+            modifier = Modifier.padding(horizontal = Spacing.X3, vertical = Spacing.X2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.WifiOff,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
+                tint = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(Spacing.X5),
             )
             Spacer(modifier = Modifier.width(Spacing.X3))
             Column {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.surface,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                 )
             }
         }
@@ -77,7 +82,7 @@ fun UploadErrorBanner(
         color = AppTheme.extra.dangerLight,
     ) {
         Row(
-            modifier = Modifier.padding(Spacing.X4),
+            modifier = Modifier.padding(horizontal = Spacing.X3, vertical = Spacing.X2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -122,7 +127,7 @@ fun AiUnavailableBanner(
         color = AppTheme.extra.warningLight,
     ) {
         Row(
-            modifier = Modifier.padding(Spacing.X4),
+            modifier = Modifier.padding(horizontal = Spacing.X3, vertical = Spacing.X2),
             verticalAlignment = Alignment.Top,
         ) {
             Icon(
@@ -145,5 +150,39 @@ fun AiUnavailableBanner(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun ExpiredInviteNotice(onRequest: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth(), shape = AppShapes.medium, color = MaterialTheme.colorScheme.background) {
+        Row(Modifier.padding(Spacing.X3), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.AccessTime, null, tint = AppTheme.extra.muted)
+            Spacer(Modifier.width(Spacing.X2))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.error_invite_expired_subtitle), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.error_request), Modifier.clickable(onClick = onRequest), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(stringResource(R.string.error_invite_expired_hint), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+fun InvalidSmsCode(code: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.X2)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X2)) {
+            code.forEach { digit ->
+                Box(
+                    Modifier.size(38.dp, 48.dp).border(1.dp, MaterialTheme.colorScheme.error, AppShapes.small),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(digit.toString(), style = MaterialTheme.typography.headlineMedium)
+                }
+            }
+        }
+        Text(stringResource(R.string.error_invalid_sms_attempts), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }

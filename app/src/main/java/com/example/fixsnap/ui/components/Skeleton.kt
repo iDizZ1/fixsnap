@@ -15,13 +15,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.fixsnap.ui.theme.AppShapes
 import com.example.fixsnap.ui.theme.Spacing
 
-val SkeletonColor = Color(0xFFE8EAF1)
 
 @Composable
 fun SkeletonBox(
@@ -31,7 +30,7 @@ fun SkeletonBox(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(SkeletonColor),
+            .background(MaterialTheme.colorScheme.outlineVariant),
     )
 }
 
@@ -42,14 +41,13 @@ fun SkeletonListCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = AppShapes.medium,
-        color = Color(0xFFF4F5F9),
+        color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.padding(Spacing.X4)) {
             repeat(3) { index ->
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.X2),
+                        .fillMaxWidth(),
                 ) {
                     SkeletonBox(
                         modifier = Modifier.size(48.dp),
@@ -71,7 +69,7 @@ fun SkeletonListCard(
                     }
                 }
                 if (index < 2) {
-                    Spacer(modifier = Modifier.height(Spacing.X2))
+                    Spacer(modifier = Modifier.height(Spacing.X4))
                 }
             }
         }
