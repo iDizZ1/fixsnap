@@ -9,6 +9,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.fixsnap.feature.errors.ErrorsScreen
+import com.example.fixsnap.feature.errors.ErrorsPreviewData
 import com.example.fixsnap.R
 import com.example.fixsnap.ui.components.PlaceholderScreen
 
@@ -24,7 +26,9 @@ fun AppNavHost(
         modifier = modifier
     ) {
         // G0 · Фундамент: компоненты и сервисные состояния
-        placeholder(Routes.ERRORS_OFFLINE, R.string.navigation_errors_offline)
+        composable(Routes.ERRORS_OFFLINE) {
+            ErrorsScreen(state = ErrorsPreviewData.defaultState(), onAction = {})
+        }
 
         // G1 · Онбординг и вход
         placeholder(Routes.ONBOARDING, R.string.navigation_onboarding)

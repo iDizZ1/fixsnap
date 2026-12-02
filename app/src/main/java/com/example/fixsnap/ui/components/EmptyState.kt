@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import com.example.fixsnap.ui.theme.ButtonShape
+import com.example.fixsnap.ui.theme.AppTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,7 +56,7 @@ fun EmptyStateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Spacing.X6),
+                .padding(horizontal = Spacing.X4, vertical = Spacing.X5),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -73,7 +79,7 @@ fun EmptyStateCard(
 
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
             )
@@ -89,28 +95,24 @@ fun EmptyStateCard(
 
             Spacer(modifier = Modifier.height(Spacing.X4))
 
-            when (buttonStyle) {
-                EmptyStateButtonStyle.PRIMARY -> {
-                    PrimaryButton(
-                        text = buttonText,
-                        onClick = onButtonClick,
-                        height = 42.dp,
-                    )
-                }
-                EmptyStateButtonStyle.SECONDARY -> {
-                    SecondaryButton(
-                        text = buttonText,
-                        onClick = onButtonClick,
-                        height = 42.dp,
-                    )
-                }
-                EmptyStateButtonStyle.AI -> {
-                    AiButton(
-                        text = buttonText,
-                        onClick = onButtonClick,
-                        height = 42.dp,
-                    )
-                }
+            val background = when (buttonStyle) {
+                EmptyStateButtonStyle.PRIMARY -> MaterialTheme.colorScheme.onSurface
+                EmptyStateButtonStyle.SECONDARY -> MaterialTheme.colorScheme.surface
+                EmptyStateButtonStyle.AI -> AppTheme.extra.ai
+            }
+            val outlined = buttonStyle == EmptyStateButtonStyle.SECONDARY
+            Button(
+                onClick = onButtonClick,
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+                shape = ButtonShape,
+                border = if (outlined) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+                contentPadding = PaddingValues(horizontal = Spacing.X1),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = background,
+                    contentColor = if (outlined) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface,
+                ),
+            ) {
+                Text(buttonText, style = MaterialTheme.typography.titleSmall)
             }
         }
     }
