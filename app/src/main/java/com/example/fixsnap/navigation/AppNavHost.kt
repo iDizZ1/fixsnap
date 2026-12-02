@@ -1,6 +1,14 @@
 package com.example.fixsnap.navigation
 
 import androidx.annotation.StringRes
+import com.example.fixsnap.domain.model.ContractStatus
+import com.example.fixsnap.feature.properties.CameraTask
+import com.example.fixsnap.feature.properties.PropertiesAction
+import com.example.fixsnap.feature.properties.PropertiesPreviewData
+import com.example.fixsnap.feature.properties.PropertiesScreen
+import com.example.fixsnap.feature.properties.PropertiesUiState
+import com.example.fixsnap.feature.properties.PropertyAlert
+import com.example.fixsnap.ui.components.BottomTab
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -118,10 +126,10 @@ fun AppNavHost(
         }
 
         // G2 · Мои объекты и навигация
-        placeholder(Routes.PROPERTIES, R.string.navigation_properties)
-        placeholder(Routes.CAMERA_ACTION_SHEET, R.string.navigation_camera_action_sheet)
-        placeholder(Routes.PROPERTIES_STATUSES, R.string.navigation_properties_statuses)
-        placeholder(Routes.PROPERTIES_EMPTY, R.string.navigation_properties_empty)
+        propertiesDestination(Routes.PROPERTIES, PropertiesPreviewData.Home, navController)
+        propertiesDestination(Routes.CAMERA_ACTION_SHEET, PropertiesPreviewData.Camera, navController)
+        propertiesDestination(Routes.PROPERTIES_STATUSES, PropertiesPreviewData.Catalog, navController)
+        propertiesDestination(Routes.PROPERTIES_EMPTY, PropertiesPreviewData.Empty, navController)
 
         // G3 · Карточка объекта и комната
         placeholder(Routes.PROPERTY, R.string.navigation_property)
@@ -188,4 +196,72 @@ fun AppNavHost(
 
 private fun NavGraphBuilder.placeholder(route: String, @StringRes name: Int) {
     composable(route) { PlaceholderScreen(name = stringResource(name)) }
+}
+
+private fun NavGraphBuilder.propertiesDestination(
+    route: String,
+    sample: PropertiesUiState,
+    navController: NavHostController,
+) {
+    composable(route) {
+        var filter by rememberSaveable { mutableStateOf(sample.filter) }
+        var archiveExpanded by rememberSaveable { mutableStateOf(sample.archiveExpanded) }
+        var cameraOpen by rememberSaveable { mutableStateOf(sample.cameraOpen) }
+
+        PropertiesScreen(sample.copy(filter = filter, archiveExpanded = archiveExpanded, cameraOpen = cameraOpen), { action ->
+            val destination = when (action) {
+                is PropertiesAction.Filter -> {
+                    filter = action.role
+                    null
+                }
+                PropertiesAction.Archive -> {
+                    archiveExpanded = !archiveExpanded
+                    null
+                }
+                PropertiesAction.Camera -> {
+                    cameraOpen = true
+                    null
+                }
+                PropertiesAction.CloseCamera -> {
+                    if (route == Routes.CAMERA_ACTION_SHEET) {
+                        if (!navController.popBackStack()) cameraOpen = false
+                    } else {
+                        cameraOpen = false
+                    }
+                    null
+                }
+                PropertiesAction.Notifications -> Routes.NOTIFICATIONS
+                PropertiesAction.ShowCatalog -> Routes.PROPERTIES_STATUSES
+                PropertiesAction.Add -> Routes.NEW_PROPERTY_ADDRESS
+                PropertiesAction.Invite -> Routes.INVITE_CODE_EXPIRED
+                is PropertiesAction.Open -> when (action.status) {
+                    ContractStatus.DRAFT_INVENTORY -> Routes.PROPERTY_DRAFT
+                    ContractStatus.ARCHIVED -> Routes.PROPERTY_HISTORY
+                    else -> Routes.PROPERTY
+                }
+                is PropertiesAction.Tab -> when (action.tab) {
+                    BottomTab.PROPERTIES -> null
+                    BottomTab.ACTS -> Routes.ACTS_HOME
+                    BottomTab.AI -> Routes.AI_HOME
+                    BottomTab.PROFILE -> Routes.PROFILE
+                }
+                is PropertiesAction.Alert -> when (action.alert) {
+                    PropertyAlert.CHANGES -> Routes.COMPARE_OWNER
+                    PropertyAlert.LEAK, PropertyAlert.URGENT -> Routes.REQUEST_DETAIL_OWNER
+                    PropertyAlert.SIGNATURE -> Routes.ACT_WAITING_SIGNATURE
+                    PropertyAlert.DISPUTES -> Routes.ITEM_DISPUTE_OWNER
+                    PropertyAlert.INSPECTION -> Routes.INSPECTION_TASK
+                }
+                is PropertiesAction.Capture -> {
+                    cameraOpen = false
+                    when (action.task) {
+                        CameraTask.PROBLEM -> Routes.AI_PICK_ITEM
+                        CameraTask.INVENTORY -> Routes.PROPERTY_DRAFT
+                        CameraTask.INSPECTION -> Routes.INSPECTION_TASK
+                    }
+                }
+            }
+            if (destination != null) navController.navigate(destination)
+        })
+    }
 }
