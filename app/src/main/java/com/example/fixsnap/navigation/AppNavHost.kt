@@ -2,6 +2,12 @@ package com.example.fixsnap.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.fixsnap.domain.model.Role
+import com.example.fixsnap.feature.onboarding.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
@@ -20,6 +26,10 @@ fun AppNavHost(
     navController: NavHostController = rememberNavController(),
     startDestination: String = Routes.ONBOARDING
 ) {
+    var role by rememberSaveable { mutableStateOf(Role.OWNER) }
+    val samplePhone = PhoneLoginPreviewData.sample()
+    var phone by rememberSaveable { mutableStateOf(samplePhone.phone) }
+
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -31,14 +41,81 @@ fun AppNavHost(
         }
 
         // G1 · Онбординг и вход
-        placeholder(Routes.ONBOARDING, R.string.navigation_onboarding)
-        placeholder(Routes.ONBOARDING_SLIDE_2, R.string.navigation_onboarding_slide_2)
-        placeholder(Routes.ONBOARDING_SLIDE_3, R.string.navigation_onboarding_slide_3)
-        placeholder(Routes.PHONE_LOGIN, R.string.navigation_phone_login)
-        placeholder(Routes.SMS_CODE, R.string.navigation_sms_code)
-        placeholder(Routes.NAME, R.string.navigation_name)
-        placeholder(Routes.INVITE_CODE_EXPIRED, R.string.navigation_invite_code_expired)
-        placeholder(Routes.PERMISSIONS, R.string.navigation_permissions)
+        val slides = listOf(
+            Routes.ONBOARDING to OnboardingPreviewData.inventory,
+            Routes.ONBOARDING_SLIDE_2 to OnboardingPreviewData.repair,
+            Routes.ONBOARDING_SLIDE_3 to OnboardingPreviewData.signatures,
+        )
+        slides.forEachIndexed { index, (route, sample) ->
+            composable(route) {
+                OnboardingScreen(sample.copy(role = role), { action ->
+                    when (action) {
+                        is OnboardingAction.SelectRole -> role = action.role
+                        OnboardingAction.Continue -> navController.navigate(slides.getOrNull(index + 1)?.first ?: Routes.PHONE_LOGIN)
+                        OnboardingAction.Skip, OnboardingAction.Login -> navController.navigate(Routes.PHONE_LOGIN)
+                    }
+                })
+            }
+        }
+        composable(Routes.PHONE_LOGIN) {
+            var consent by rememberSaveable { mutableStateOf(samplePhone.consent) }
+            PhoneLoginScreen(PhoneLoginUiState(phone, consent), { action ->
+                when (action) {
+                    PhoneLoginAction.Back -> navController.popBackStack()
+                    PhoneLoginAction.ToggleConsent -> consent = !consent
+                    PhoneLoginAction.GetCode -> navController.navigate(Routes.SMS_CODE)
+                    is PhoneLoginAction.Key -> {
+                        val digits = phone.filter(Char::isDigit)
+                        val next = action.digit?.let { (digits + it).take(10) } ?: digits.dropLast(1)
+                        phone = buildString {
+                            next.forEachIndexed { i, digit ->
+                                when (i) {
+                                    3 -> append(' ')
+                                    6, 8 -> append('-')
+                                }
+                                append(digit)
+                            }
+                        }
+                    }
+                }
+            })
+        }
+        composable(Routes.SMS_CODE) {
+            val sample = SmsCodePreviewData.sample()
+            var code by rememberSaveable { mutableStateOf(sample.code) }
+            SmsCodeScreen(SmsCodeUiState(code, stringResource(R.string.onboarding_sms_sent, phone)), { action ->
+                when (action) {
+                    SmsCodeAction.Back, SmsCodeAction.EditPhone -> navController.popBackStack()
+                    is SmsCodeAction.Key -> {
+                        val next = action.digit?.let { code + it } ?: code.dropLast(1)
+                        if (next.length == 6) navController.navigate(Routes.NAME) else code = next
+                    }
+                }
+            })
+        }
+        composable(Routes.NAME) {
+            val sample = NamePreviewData.sample()
+            var first by rememberSaveable { mutableStateOf(sample.firstName) }
+            var last by rememberSaveable { mutableStateOf(sample.lastName) }
+            NameScreen(NameUiState(first, last, role), { action ->
+                when (action) {
+                    NameAction.Back -> navController.popBackStack()
+                    NameAction.Continue -> navController.navigate(Routes.PERMISSIONS)
+                    is NameAction.FirstName -> first = action.value
+                    is NameAction.LastName -> last = action.value
+                }
+            })
+        }
+        composable(Routes.INVITE_CODE_EXPIRED) {
+            InviteCodeScreen(InviteCodePreviewData.sample(), { action ->
+                if (action == InviteCodeAction.Back) navController.popBackStack()
+            })
+        }
+        composable(Routes.PERMISSIONS) {
+            PermissionsScreen(PermissionsPreviewData.sample(), {
+                navController.navigate(if (role == Role.TENANT) Routes.INVITE_CODE_EXPIRED else Routes.NEW_PROPERTY_ADDRESS)
+            })
+        }
 
         // G2 · Мои объекты и навигация
         placeholder(Routes.PROPERTIES, R.string.navigation_properties)
