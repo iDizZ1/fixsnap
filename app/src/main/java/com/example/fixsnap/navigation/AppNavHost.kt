@@ -12,6 +12,7 @@ import com.example.fixsnap.ui.components.BottomTab
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.fixsnap.domain.model.Role
@@ -27,6 +28,20 @@ import com.example.fixsnap.feature.errors.ErrorsScreen
 import com.example.fixsnap.feature.errors.ErrorsPreviewData
 import com.example.fixsnap.R
 import com.example.fixsnap.ui.components.PlaceholderScreen
+import com.example.fixsnap.feature.property.OwnerMenuOption
+import com.example.fixsnap.feature.property.PropertyAction
+import com.example.fixsnap.feature.property.PropertyPreviewData
+import com.example.fixsnap.feature.property.PropertyPrimaryAction
+import com.example.fixsnap.feature.property.PropertyRoomBadge
+import com.example.fixsnap.feature.property.PropertyScreen
+import com.example.fixsnap.feature.property.PropertyTab
+import com.example.fixsnap.feature.property.PropertyUiState
+import com.example.fixsnap.feature.room.RoomAction
+import com.example.fixsnap.feature.room.RoomPreviewData
+import com.example.fixsnap.feature.room.RoomScreen
+import com.example.fixsnap.feature.room.RoomUiState
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 
 @Composable
 fun AppNavHost(
@@ -132,14 +147,22 @@ fun AppNavHost(
         propertiesDestination(Routes.PROPERTIES_EMPTY, PropertiesPreviewData.Empty, navController)
 
         // G3 · Карточка объекта и комната
-        placeholder(Routes.PROPERTY, R.string.navigation_property)
-        placeholder(Routes.ROOM, R.string.navigation_room)
-        placeholder(Routes.PROPERTY_DRAFT, R.string.navigation_property_draft)
-        placeholder(Routes.PROPERTY_HISTORY, R.string.navigation_property_history)
-        placeholder(Routes.OWNER_MENU_SHEET, R.string.navigation_owner_menu_sheet)
-        placeholder(Routes.ROOM_TENANT_CHECK, R.string.navigation_room_tenant_check)
-        placeholder(Routes.ROOM_EMPTY_MENU, R.string.navigation_room_empty_menu)
-        placeholder(Routes.ROOM_SIGNED, R.string.navigation_room_signed)
+        propertyDestination(Routes.PROPERTY, PropertyPreviewData.Active, navController)
+        propertyDestination(Routes.PROPERTY_DRAFT, PropertyPreviewData.Draft, navController)
+        propertyDestination(Routes.PROPERTY_HISTORY, PropertyPreviewData.Checkout, navController)
+        propertyDestination(Routes.OWNER_MENU_SHEET, PropertyPreviewData.OwnerMenu, navController)
+        val statusesWithDedicatedRoutes = setOf(ContractStatus.ACTIVE, ContractStatus.DRAFT_INVENTORY, ContractStatus.CHECKOUT_WINDOW)
+        ContractStatus.entries.filterNot(statusesWithDedicatedRoutes::contains).forEach { status ->
+            propertyDestination(
+                Routes.propertyStatus(status),
+                PropertyPreviewData.forStatus(status),
+                navController,
+            )
+        }
+        roomDestination(Routes.ROOM, RoomPreviewData.Inventory, navController)
+        roomDestination(Routes.ROOM_TENANT_CHECK, RoomPreviewData.TenantReview, navController)
+        roomDestination(Routes.ROOM_EMPTY_MENU, RoomPreviewData.Empty, navController)
+        roomDestination(Routes.ROOM_SIGNED, RoomPreviewData.Signed, navController)
 
         // G4 · Камера и карточка предмета
         placeholder(Routes.CAMERA, R.string.navigation_camera)
@@ -236,8 +259,9 @@ private fun NavGraphBuilder.propertiesDestination(
                 PropertiesAction.Invite -> Routes.INVITE_CODE_EXPIRED
                 is PropertiesAction.Open -> when (action.status) {
                     ContractStatus.DRAFT_INVENTORY -> Routes.PROPERTY_DRAFT
-                    ContractStatus.ARCHIVED -> Routes.PROPERTY_HISTORY
-                    else -> Routes.PROPERTY
+                    ContractStatus.CHECKOUT_WINDOW -> Routes.PROPERTY_HISTORY
+                    ContractStatus.ACTIVE -> Routes.PROPERTY
+                    else -> Routes.propertyStatus(action.status)
                 }
                 is PropertiesAction.Tab -> when (action.tab) {
                     BottomTab.PROPERTIES -> null
@@ -263,5 +287,142 @@ private fun NavGraphBuilder.propertiesDestination(
             }
             if (destination != null) navController.navigate(destination)
         })
+    }
+}
+
+private fun NavGraphBuilder.propertyDestination(
+    route: String,
+    sample: PropertyUiState,
+    navController: NavHostController,
+) {
+    composable(route) {
+        var ownerMenuOpen by rememberSaveable { mutableStateOf(sample.ownerMenuOpen) }
+        var tab by rememberSaveable { mutableStateOf(sample.activeTab) }
+        PropertyScreen(sample.copy(activeTab = tab, ownerMenuOpen = ownerMenuOpen), { action ->
+            val destination = when (action) {
+                PropertyAction.Back -> {
+                    navController.popBackStack()
+                    null
+                }
+                PropertyAction.Share, PropertyAction.AddRoom -> null
+                PropertyAction.OpenOwnerMenu -> {
+                    ownerMenuOpen = true
+                    null
+                }
+                PropertyAction.CloseOwnerMenu -> {
+                    ownerMenuOpen = false
+                    null
+                }
+                PropertyAction.InviteTenant -> Routes.INVITE_TENANT
+                is PropertyAction.SelectTab -> when (action.tab) {
+                    PropertyTab.ACTS -> Routes.ACTS_HOME
+                    PropertyTab.REQUESTS -> Routes.REQUESTS_LIST
+                    PropertyTab.INVENTORY, PropertyTab.HISTORY -> {
+                        tab = action.tab
+                        null
+                    }
+                }
+                is PropertyAction.OpenRoom -> {
+                    val roomRoute = when {
+                        sample.inventorySigned -> Routes.ROOM_SIGNED
+                        sample.role == Role.TENANT && sample.status == ContractStatus.UNDER_REVIEW -> Routes.ROOM_TENANT_CHECK
+                        action.room.badge == PropertyRoomBadge.NoPhotos -> Routes.ROOM_EMPTY_MENU
+                        else -> Routes.ROOM
+                    }
+                    Routes.room(roomRoute, action.room.name)
+                }
+                is PropertyAction.Primary -> when (action.action) {
+                    PropertyPrimaryAction.CONTINUE_INVENTORY -> sample.rooms
+                        .firstOrNull { it.badge == PropertyRoomBadge.NoPhotos }
+                        ?.let { Routes.room(Routes.ROOM_EMPTY_MENU, it.name) } ?: Routes.CAMERA
+                    PropertyPrimaryAction.INVITE_TENANT -> Routes.INVITE_TENANT
+                    PropertyPrimaryAction.REVIEW_INVENTORY -> Routes.ROOM_TENANT_CHECK
+                    PropertyPrimaryAction.RESOLVE_DISPUTES -> Routes.ITEM_DISPUTE_OWNER
+                    PropertyPrimaryAction.SIGN_CHECKIN, PropertyPrimaryAction.OPEN_CHECKOUT_ACT -> Routes.ACT_WAITING_SIGNATURE
+                    PropertyPrimaryAction.COMPARE -> Routes.COMPARE_OWNER
+                    PropertyPrimaryAction.REPORT_PROBLEM -> Routes.AI_PICK_ITEM
+                    PropertyPrimaryAction.START_CHECKOUT -> Routes.CAMERA_INSPECTION_BEFORE
+                    PropertyPrimaryAction.WAIT_FOR_OWNER, PropertyPrimaryAction.SEND_FOR_REVIEW,
+                    PropertyPrimaryAction.REMIND_TENANT, PropertyPrimaryAction.DOWNLOAD_CHECKOUT_ACT -> null
+                }
+                is PropertyAction.OwnerMenu -> {
+                    ownerMenuOpen = false
+                    when (action.option) {
+                        OwnerMenuOption.EDIT -> Routes.NEW_PROPERTY_ADDRESS
+                        OwnerMenuOption.REQUEST_INSPECTION -> Routes.INSPECTION_REQUEST
+                        OwnerMenuOption.NEW_CONTRACT -> Routes.NEW_PROPERTY_CONTRACT
+                        OwnerMenuOption.DELETE_DRAFT -> null
+                    }
+                }
+            }
+            if (destination != null) navController.navigate(destination)
+        })
+    }
+}
+
+private fun NavGraphBuilder.roomDestination(
+    route: String,
+    sample: RoomUiState,
+    navController: NavHostController,
+) {
+    composable(
+        route = "$route?room={room}",
+        arguments = listOf(navArgument("room") {
+            type = NavType.IntType
+            defaultValue = 0
+        }),
+    ) { entry ->
+        val room = entry.arguments?.getInt("room")?.takeIf { it != 0 }
+        val state = if (room == null) sample else sample.copy(name = room, menuExpanded = false)
+        var menuExpanded by rememberSaveable { mutableStateOf(state.menuExpanded) }
+        var deleteConfirmationOpen by rememberSaveable { mutableStateOf(value = false) }
+        var selectedPhoto by rememberSaveable { mutableIntStateOf(state.overview?.selectedPhoto ?: 0) }
+        RoomScreen(
+            state.copy(
+                overview = state.overview?.copy(selectedPhoto = selectedPhoto),
+                menuExpanded = menuExpanded,
+                deleteConfirmationOpen = deleteConfirmationOpen,
+            ),
+            { action ->
+                val destination = when (action) {
+                    RoomAction.Back -> {
+                        navController.popBackStack()
+                        null
+                    }
+                    RoomAction.OpenMenu -> {
+                        menuExpanded = true
+                        null
+                    }
+                    RoomAction.CloseMenu, RoomAction.Rename -> {
+                        menuExpanded = false
+                        null
+                    }
+                    RoomAction.AskDelete -> {
+                        menuExpanded = false
+                        deleteConfirmationOpen = true
+                        null
+                    }
+                    RoomAction.CancelDelete, RoomAction.Delete -> {
+                        deleteConfirmationOpen = false
+                        null
+                    }
+                    RoomAction.CaptureOverview, RoomAction.AddItem -> Routes.CAMERA
+                    RoomAction.ConfirmAll -> null
+                    RoomAction.Camera -> Routes.CAMERA_ACTION_SHEET
+                    is RoomAction.OpenItem -> Routes.ITEM
+                    is RoomAction.SelectPhoto -> {
+                        selectedPhoto = action.index
+                        null
+                    }
+                    is RoomAction.Tab -> when (action.tab) {
+                        BottomTab.PROPERTIES -> if (navController.popBackStack(Routes.PROPERTIES, false)) null else Routes.PROPERTIES
+                        BottomTab.ACTS -> Routes.ACTS_HOME
+                        BottomTab.AI -> Routes.AI_HOME
+                        BottomTab.PROFILE -> Routes.PROFILE
+                    }
+                }
+                if (destination != null) navController.navigate(destination)
+            },
+        )
     }
 }

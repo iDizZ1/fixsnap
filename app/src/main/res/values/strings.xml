@@ -362,4 +362,137 @@
     <string name="properties_filter_tenant">Снимаю · %1$d</string>
     <string name="properties_progress">%1$d%%</string>
     <string name="properties_close_camera">Закрыть меню камеры</string>
+
+    <!-- G3 · Карточка объекта и комната -->
+    <string name="property_forest_detail">2 комнаты · 54 м² · Москва</string>
+    <string name="property_draft_detail">2 комнаты · 61 м² · Москва · черновик</string>
+    <string name="property_owner">Владелец</string>
+    <string name="property_owner_you">Владелец · вы</string>
+    <string name="property_tenant">Арендатор</string>
+    <string name="property_tenant_you">Арендатор · вы</string>
+    <string name="property_sample_owner">Иван П.</string>
+    <string name="property_sample_tenant">Анна К.</string>
+    <string name="property_invite_title">Пригласить</string>
+    <string name="property_invite_detail">арендатора</string>
+    <string name="property_inventory">Опись</string>
+    <string name="property_requests">Заявки</string>
+    <string name="property_history">История</string>
+    <string name="property_tab_count">%1$s · %2$d</string>
+    <string name="property_inventory_summary">%1$s · %2$s · %3$d фото</string>
+    <string name="property_room_summary">%1$s · %2$d фото</string>
+    <string name="property_room_living">Гостиная</string>
+    <string name="property_room_bedroom">Спальня</string>
+    <string name="property_room_kitchen">Кухня</string>
+    <string name="property_room_bath">Ванная</string>
+    <string name="property_room_entry">Прихожая</string>
+    <string name="property_room_balcony">Балкон</string>
+    <string name="property_room_problem">Проблема</string>
+    <string name="property_room_disputed">Спорно (%1$d)</string>
+    <string name="property_room_progress">%1$d из %2$d</string>
+    <string name="property_room_progress_items">%1$d из %2$d предметов</string>
+    <string name="property_room_no_photos">Нет фото</string>
+    <string name="property_room_take_overview">Снимите общий план</string>
+    <string name="property_room_add">Комната</string>
+    <string name="property_review_hint">«Отправить на проверку» появится, когда в каждой комнате есть фото и арендатор присоединился</string>
+    <string name="property_invite">Пригласить арендатора</string>
+    <string name="property_send_for_review">Отправить на проверку</string>
+    <string name="property_remind_tenant">Напомнить арендатору</string>
+    <string name="property_review_inventory">Проверить опись</string>
+    <string name="property_resolve_disputes">Разобрать спорные (%1$d)</string>
+    <string name="property_wait_for_owner">Ждём владельца</string>
+    <string name="property_sign_checkin">Подписать акт заселения</string>
+    <string name="property_compare">Сравнить с заселением</string>
+    <string name="property_start_checkout">Начать осмотр выезда</string>
+    <string name="property_open_checkout_act">Открыть акт возврата</string>
+    <string name="property_download_checkout_act">Скачать акт возврата</string>
+    <string name="property_today">Сегодня</string>
+    <string name="property_comparison_ready">AI-сравнение готово</string>
+    <string name="property_comparison_detail">Слепок AI · 3 изменения в гостиной</string>
+    <string name="property_urgent_request">Заявка № 19 «Срочно»</string>
+    <string name="property_urgent_request_detail">Анна К. · оплавилась розетка</string>
+    <string name="property_checkout_open">Открыт осмотр выезда</string>
+    <string name="property_checkout_open_detail">Система · до выезда 3 дня</string>
+    <string name="property_request">Заявка № 17</string>
+    <string name="property_request_detail">Анна К. · «Починю сама» · прихожая</string>
+    <string name="property_inspection">Промежуточный осмотр</string>
+    <string name="property_inspection_detail">Иван П. запросил · 3 комнаты, 1 изменение</string>
+    <string name="property_signed_detail">Обе стороны · с 1 разногласием</string>
+    <string name="property_edit_accepted">Правка описи принята</string>
+    <string name="property_edit_accepted_detail">Иван П. · ламинат у двери</string>
+    <string name="property_review_sent">Опись отправлена на проверку</string>
+    <string name="property_review_sent_detail">Иван П. · 6 комнат, 38 предметов</string>
+    <string name="property_owner_actions">Действия владельца</string>
+    <string name="property_edit">Редактировать объект</string>
+    <string name="property_request_inspection">Запросить осмотр</string>
+    <string name="property_request_inspection_detail">Анна снимет комнаты без вашего визита</string>
+    <string name="property_new_contract">Новый договор</string>
+    <string name="property_new_contract_detail">Для следующего арендатора</string>
+    <string name="property_delete_draft">Удалить черновик</string>
+    <string name="property_delete_draft_detail">Доступно только для черновика</string>
+    <string name="property_share">Поделиться</string>
+    <string name="property_menu_close">Закрыть меню владельца</string>
+    <string name="room_items">Предметы</string>
+    <string name="room_add_item">+ Добавить</string>
+    <string name="room_photo_index">%1$d/%2$d</string>
+    <string name="room_select_photo">Фото %1$d из %2$d</string>
+    <string name="room_photo_count">%1$d фото</string>
+    <string name="room_sofa">Диван</string>
+    <string name="room_laminate">Ламинат</string>
+    <string name="room_window">Окно и шторы</string>
+    <string name="room_walls">Стены</string>
+    <string name="room_table">Журнальный столик</string>
+    <string name="room_planter">Кашпо</string>
+    <string name="room_scuffs">Потёртости</string>
+    <string name="room_with_defect">С дефектом</string>
+    <string name="room_condition_excellent">Отличное</string>
+    <string name="room_condition_worn">Износ</string>
+    <string name="room_condition_damaged">Повреждён</string>
+    <string name="room_condition_not_working">Не работает</string>
+    <string name="room_condition_missing">Отсутствует</string>
+    <string name="room_review_mode">Проверка описи · вы арендатор</string>
+    <string name="room_review_progress">Проверено %1$d из %2$d</string>
+    <string name="room_review_confirmed">Подтверждено</string>
+    <string name="room_review_disputed">Спорно</string>
+    <string name="room_review_pending">Ждёт проверки</string>
+    <string name="room_review_disagreement">Разногласие</string>
+    <string name="room_review_added">Добавлено арендатором</string>
+    <string name="room_confirm_all">Подтвердить всю комнату</string>
+    <string name="room_draft_subtitle">пр. Мира, 7 · черновик</string>
+    <string name="room_take_overview">Снять общий план</string>
+    <string name="room_overview_detail">4 стены, потолок и пол — 6 кадров</string>
+    <string name="room_start_capture">Начать съёмку</string>
+    <string name="room_empty_hint">Снимите предмет — AI предложит название, категорию и состояние</string>
+    <string name="room_empty_hint_detail">Вы примете или исправите</string>
+    <string name="room_rename">Переименовать</string>
+    <string name="room_delete">Удалить комнату</string>
+    <string name="room_signed">Опись подписана %1$s</string>
+    <string name="room_signed_detail">Изменения — только заявками и осмотрами</string>
+    <string name="room_more">Меню комнаты</string>
+    <string name="room_camera">Камера</string>
+    <string name="room_locked">Опись подписана</string>
+    <string-array name="property_room_count">
+        <item>%1$d комната</item>
+        <item>%1$d комнаты</item>
+        <item>%1$d комнат</item>
+    </string-array>
+    <string-array name="property_item_count">
+        <item>%1$d предмет</item>
+        <item>%1$d предмета</item>
+        <item>%1$d предметов</item>
+    </string-array>
+    <string-array name="property_room_changes">
+        <item>%1$d изменение</item>
+        <item>%1$d изменения</item>
+        <item>%1$d изменений</item>
+    </string-array>
+    <string-array name="room_disputed_count">
+        <item>%1$d спорный</item>
+        <item>%1$d спорных</item>
+        <item>%1$d спорных</item>
+    </string-array>
+    <string-array name="room_unreviewed">
+        <item>%1$d непроверенный пункт будет подтверждён</item>
+        <item>%1$d непроверенных пункта будут подтверждены</item>
+        <item>%1$d непроверенных пунктов будут подтверждены</item>
+    </string-array>
 </resources>

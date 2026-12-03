@@ -1,5 +1,7 @@
 package com.example.fixsnap.navigation
 
+import com.example.fixsnap.domain.model.ContractStatus
+
 object Routes {
     // G0 · Фундамент: компоненты и сервисные состояния
     const val ERRORS_OFFLINE = "n15d"
@@ -29,6 +31,9 @@ object Routes {
     const val ROOM_TENANT_CHECK = "n04b"
     const val ROOM_EMPTY_MENU = "n04c"
     const val ROOM_SIGNED = "n04d"
+
+    internal fun propertyStatus(status: ContractStatus) = "property/${status.name}"
+    internal fun room(route: String, name: Int) = "$route?room=$name"
 
     // G4 · Камера и карточка предмета
     const val CAMERA = "05"
