@@ -171,13 +171,7 @@ fun AppNavHost(
         assistantDestinations(navController)
 
         // G6 · Сравнение «до/после» и осмотры
-        placeholder(Routes.COMPARE_OLD, R.string.navigation_compare_old)
-        placeholder(Routes.COMPARE_OWNER, R.string.navigation_compare_owner)
-        placeholder(Routes.COMPARE_TENANT, R.string.navigation_compare_tenant)
-        placeholder(Routes.INSPECTION_REPORT, R.string.navigation_inspection_report)
-        placeholder(Routes.INSPECTION_REQUEST, R.string.navigation_inspection_request)
-        placeholder(Routes.INSPECTION_TASK, R.string.navigation_inspection_task)
-        placeholder(Routes.LOADING_COMPARE, R.string.navigation_loading_compare)
+        inspectionDestinations(navController)
 
         // G7 · Акты и подписание
         placeholder(Routes.ACT_OLD, R.string.navigation_act_old)
@@ -256,7 +250,7 @@ private fun NavGraphBuilder.propertiesDestination(
                     BottomTab.PROFILE -> Routes.PROFILE
                 }
                 is PropertiesAction.Alert -> when (action.alert) {
-                    PropertyAlert.CHANGES -> Routes.COMPARE_OWNER
+                    PropertyAlert.CHANGES -> Routes.COMPARE_OLD
                     PropertyAlert.LEAK, PropertyAlert.URGENT -> Routes.REQUEST_DETAIL_OWNER
                     PropertyAlert.SIGNATURE -> Routes.ACT_WAITING_SIGNATURE
                     PropertyAlert.DISPUTES -> Routes.ITEM_DISPUTE_OWNER
@@ -325,7 +319,7 @@ private fun NavGraphBuilder.propertyDestination(
                     PropertyPrimaryAction.REVIEW_INVENTORY -> Routes.ROOM_TENANT_CHECK
                     PropertyPrimaryAction.RESOLVE_DISPUTES -> Routes.ITEM_DISPUTE_OWNER
                     PropertyPrimaryAction.SIGN_CHECKIN, PropertyPrimaryAction.OPEN_CHECKOUT_ACT -> Routes.ACT_WAITING_SIGNATURE
-                    PropertyPrimaryAction.COMPARE -> Routes.COMPARE_OWNER
+                    PropertyPrimaryAction.COMPARE -> Routes.LOADING_COMPARE
                     PropertyPrimaryAction.REPORT_PROBLEM -> Routes.AI_PICK_ITEM
                     PropertyPrimaryAction.START_CHECKOUT -> Routes.CAMERA_INSPECTION_BEFORE
                     PropertyPrimaryAction.WAIT_FOR_OWNER, PropertyPrimaryAction.SEND_FOR_REVIEW,
