@@ -77,7 +77,7 @@ private fun NavGraphBuilder.homeDestination(navController: NavHostController) {
         AiHomeScreen(AiHomePreviewData.Home.copy(historyOnly = historyOnly), { action ->
             when (action) {
                 AiHomeAction.NewConsultation -> navController.navigate(Routes.AI_PICK_ITEM)
-                AiHomeAction.Compare -> navController.navigate(Routes.COMPARE_OWNER)
+                AiHomeAction.Compare -> navController.navigate(Routes.LOADING_COMPARE)
                 AiHomeAction.ShowHistory -> historyOnly = true
                 AiHomeAction.Back -> {
                     if (entry.arguments?.getBoolean(HISTORY) == true) navController.popBackStack() else historyOnly = false
