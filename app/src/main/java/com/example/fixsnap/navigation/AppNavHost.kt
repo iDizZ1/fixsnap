@@ -168,15 +168,7 @@ fun AppNavHost(
         g4Destinations(navController)
 
         // G5 · AI-помощник по ремонту
-        placeholder(Routes.AI_ANSWER_OLD, R.string.navigation_ai_answer_old)
-        placeholder(Routes.AI_HOME, R.string.navigation_ai_home)
-        placeholder(Routes.AI_PICK_ITEM, R.string.navigation_ai_pick_item)
-        placeholder(Routes.AI_ANSWER, R.string.navigation_ai_answer)
-        placeholder(Routes.AI_DANGER, R.string.navigation_ai_danger)
-        placeholder(Routes.AI_CLARIFY, R.string.navigation_ai_clarify)
-        placeholder(Routes.REPAIR_STEP, R.string.navigation_repair_step)
-        placeholder(Routes.AI_UNRECOGNIZED, R.string.navigation_ai_unrecognized)
-        placeholder(Routes.LOADING_AI_ANALYSIS, R.string.navigation_loading_ai_analysis)
+        assistantDestinations(navController)
 
         // G6 · Сравнение «до/после» и осмотры
         placeholder(Routes.COMPARE_OLD, R.string.navigation_compare_old)
