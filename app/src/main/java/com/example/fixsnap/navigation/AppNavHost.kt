@@ -165,13 +165,7 @@ fun AppNavHost(
         roomDestination(Routes.ROOM_SIGNED, RoomPreviewData.Signed, navController)
 
         // G4 · Камера и карточка предмета
-        placeholder(Routes.CAMERA, R.string.navigation_camera)
-        placeholder(Routes.ITEM, R.string.navigation_item)
-        placeholder(Routes.CAMERA_QUALITY_CHECK, R.string.navigation_camera_quality_check)
-        placeholder(Routes.CAMERA_AI_SUGGESTION, R.string.navigation_camera_ai_suggestion)
-        placeholder(Routes.ITEM_DISPUTE_OWNER, R.string.navigation_item_dispute_owner)
-        placeholder(Routes.DISPUTE_FORM, R.string.navigation_dispute_form)
-        placeholder(Routes.CAMERA_INSPECTION_BEFORE, R.string.navigation_camera_inspection_before)
+        g4Destinations(navController)
 
         // G5 · AI-помощник по ремонту
         placeholder(Routes.AI_ANSWER_OLD, R.string.navigation_ai_answer_old)
@@ -409,7 +403,9 @@ private fun NavGraphBuilder.roomDestination(
                     RoomAction.CaptureOverview, RoomAction.AddItem -> Routes.CAMERA
                     RoomAction.ConfirmAll -> null
                     RoomAction.Camera -> Routes.CAMERA_ACTION_SHEET
-                    is RoomAction.OpenItem -> Routes.ITEM
+                    is RoomAction.OpenItem -> itemRoute(
+                        action.item, signed = state.signedOn != null, review = state.review != null,
+                    )
                     is RoomAction.SelectPhoto -> {
                         selectedPhoto = action.index
                         null
