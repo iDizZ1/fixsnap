@@ -27,10 +27,11 @@ sealed interface RequestDetailContent {
         val before: String,
         val after: String,
         val assessment: RequestAssessment,
-        val ownerResponseAt: String,
+        val ownerResponseAt: String?,
         val stepsDone: Int,
         val stepsTotal: Int,
         val helpful: Boolean? = null,
+        @param:StringRes val instructionSummary: Int? = null,
     ) : RequestDetailContent
 }
 

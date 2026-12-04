@@ -281,6 +281,9 @@
     <string name="onboarding_name_hint">Изменить ФИО можно в профиле до первой подписи</string>
     <string name="onboarding_invite_title">Код приглашения</string>
     <string name="onboarding_invite_description">6 цифр от владельца. Если вы открыли\nссылку — код подставился сам</string>
+    <string name="onboarding_invalid_invite">Код неверный</string>
+    <string name="onboarding_invite_requested">Запрос отправлен</string>
+    <string name="act_sign_checkin_question">Подписать акт заселения?</string>
     <string name="onboarding_sample_invite">482915</string>
     <string name="onboarding_expired_until">Код действовал 72 часа — до 23.10, 13:35</string>
     <string name="onboarding_expired_help">Попросите владельца прислать новое —\nмы отправим ему запрос в один тап</string>
@@ -370,6 +373,8 @@
     <string name="property_owner_you">Владелец · вы</string>
     <string name="property_tenant">Арендатор</string>
     <string name="property_tenant_you">Арендатор · вы</string>
+    <string name="property_garden_owner">Олег С.</string>
+    <string name="property_garden_initials">ОС</string>
     <string name="property_sample_owner">Иван П.</string>
     <string name="property_sample_tenant">Анна К.</string>
     <string name="property_invite_title">Пригласить</string>

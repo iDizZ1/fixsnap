@@ -63,7 +63,7 @@ fun PhoneLoginScreen(state: PhoneLoginUiState, onAction: (PhoneLoginAction) -> U
                 Text(stringResource(R.string.onboarding_consent), style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(Spacing.X6))
-            PrimaryButton(stringResource(R.string.onboarding_send_code), { onAction(PhoneLoginAction.GetCode) }, enabled = state.consent && state.phone.any(Char::isDigit))
+            PrimaryButton(stringResource(R.string.onboarding_send_code), { onAction(PhoneLoginAction.GetCode) }, enabled = state.consent && state.phone.count(Char::isDigit) == 10)
         }
     }
 }

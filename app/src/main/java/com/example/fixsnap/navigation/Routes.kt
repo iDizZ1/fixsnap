@@ -13,6 +13,7 @@ object Routes {
     const val PHONE_LOGIN = "n01d"
     const val SMS_CODE = "n01e"
     const val NAME = "n01f"
+    const val INVITE_CODE = "invite-code"
     const val INVITE_CODE_EXPIRED = "n01g"
     const val PERMISSIONS = "n01h"
 
@@ -69,6 +70,8 @@ object Routes {
     const val ACTS_HOME = "na2"
     const val ACT_WAITING_SIGNATURE = "n09b"
     const val ACT_SIGNED_DISAGREEMENTS = "n09c"
+    const val GARDEN_CHECKIN = "garden-checkin"
+    const val TENANT_INVENTORY = "tenant-inventory"
     const val ACT_CHECKIN_SIGNED = "n09d"
     const val SIGN_INVALID_SMS = "n15e"
     const val SIGN_CONFIRM = "n15f"
@@ -77,6 +80,9 @@ object Routes {
     const val REQUESTS_LIST = "n10a"
     const val REQUEST_DETAIL_OWNER = "n10b"
     const val REQUEST_DETAIL_REPAIR = "n10c"
+
+    internal fun repairPhoto(crack: Boolean) = "$CAMERA?repair=${if (crack) 2 else 1}"
+    internal fun repairResult(crack: Boolean) = "$REQUEST_DETAIL_REPAIR?crack=$crack"
     const val NOTIFICATIONS = "n12"
     const val PROFILE = "n13"
 

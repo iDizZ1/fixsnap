@@ -57,33 +57,57 @@ private fun NavGraphBuilder.cameraDestination(
     navController: NavHostController,
 ) {
     composable(
-        route = if (route == Routes.CAMERA) "$route?$ATTACHMENT={$ATTACHMENT}" else route,
-        arguments = if (route == Routes.CAMERA) {
-            listOf(navArgument(ATTACHMENT) {
-                type = NavType.BoolType
-                defaultValue = false
-            })
-        } else {
-            emptyList()
+        route = when (route) {
+            Routes.CAMERA -> "$route?$ATTACHMENT={$ATTACHMENT}&repair={repair}"
+            Routes.CAMERA_INSPECTION_BEFORE -> "$route?room={room}&subject={subject}&angle={angle}&total={total}"
+            else -> route
+        },
+        arguments = when (route) {
+            Routes.CAMERA -> listOf(
+                navArgument(ATTACHMENT) { type = NavType.BoolType; defaultValue = false },
+                navArgument("repair") { type = NavType.IntType; defaultValue = 0 },
+            )
+            Routes.CAMERA_INSPECTION_BEFORE -> listOf("room", "subject", "angle", "total").map { key ->
+                navArgument(key) { type = NavType.IntType; defaultValue = 0 }
+            }
+            else -> emptyList()
         },
     ) { entry ->
+        val repair = entry.arguments?.getInt("repair") ?: 0
         val forDispute = entry.arguments?.getBoolean(ATTACHMENT) == true
+        val taskRoom = entry.arguments?.getInt("room") ?: 0
+        val camera = if (taskRoom == 0) sample else sample.copy(
+            room = taskRoom, subject = entry.arguments?.getInt("subject") ?: sample.subject,
+            position = entry.arguments?.getInt("angle") ?: sample.position,
+            total = entry.arguments?.getInt("total") ?: sample.total,
+        )
         var flash by rememberSaveable { mutableStateOf(sample.flashEnabled) }
         val inspection = sample.scene as? CameraScene.Inspection
         var opacity by rememberSaveable { mutableFloatStateOf(inspection?.opacity ?: 0f) }
         var referenceVisible by rememberSaveable { mutableStateOf(inspection?.referenceVisible ?: false) }
         val scene = inspection?.copy(opacity = opacity, referenceVisible = referenceVisible) ?: sample.scene
-        CameraScreen(sample.copy(scene = scene, flashEnabled = flash), { action ->
+        CameraScreen(camera.copy(scene = scene, flashEnabled = flash), { action ->
             when (action) {
                 CameraAction.Close, CameraAction.FinishRoom -> {
-                    if (!navController.popBackStack(Routes.CAMERA, inclusive = true)) navController.popBackStack()
+                    if (route == Routes.CAMERA_INSPECTION_BEFORE || !navController.popBackStack(Routes.CAMERA, inclusive = true)) navController.popBackStack()
                 }
                 CameraAction.ToggleFlash -> flash = !flash
                 CameraAction.TakePhoto -> when {
+                    repair != 0 -> {
+                        if (navController.previousBackStackEntry?.destination?.route?.substringBefore('?') == Routes.REQUEST_DETAIL_REPAIR) {
+                            navController.popBackStack()
+                        } else navController.navigate(Routes.repairResult(crack = repair == 2)) {
+                            popUpTo(entry.destination.id) { inclusive = true }
+                        }
+                    }
                     forDispute -> {
                         navController.previousBackStackEntry?.savedStateHandle?.let { result ->
                             result[ATTACHMENT_COUNT] = (result.get<Int>(ATTACHMENT_COUNT) ?: 0) + 1
                         }
+                        navController.popBackStack()
+                    }
+                    taskRoom != 0 -> {
+                        navController.previousBackStackEntry?.savedStateHandle?.set("captured/$taskRoom", camera.position)
                         navController.popBackStack()
                     }
                     scene is CameraScene.Inspection -> navController.navigate(Routes.INSPECTION_REPORT)

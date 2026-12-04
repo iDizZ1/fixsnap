@@ -17,16 +17,24 @@ import com.example.fixsnap.feature.acts.ActUiState
 import com.example.fixsnap.feature.acts.ActsAction
 import com.example.fixsnap.feature.acts.ActsPreviewData
 import com.example.fixsnap.feature.acts.ActsScreen
+import com.example.fixsnap.feature.acts.SignConfirmUiState
 import com.example.fixsnap.feature.acts.SignConfirmAction
 import com.example.fixsnap.feature.acts.SignConfirmPreviewData
 import com.example.fixsnap.feature.acts.SignConfirmScreen
-import com.example.fixsnap.ui.components.BottomTab
+import com.example.fixsnap.domain.model.ActStatus
 
-internal fun NavGraphBuilder.actDestinations(navController: NavHostController) {
+internal fun NavGraphBuilder.actDestinations(
+    navController: NavHostController,
+    gardenSigned: () -> Boolean,
+    signGarden: () -> Unit,
+) {
     composable(Routes.ACTS_HOME) {
         val sample = ActsPreviewData.Home
         var selectedProperty by rememberSaveable { mutableStateOf(sample.selectedProperty) }
-        ActsScreen(sample.copy(selectedProperty = selectedProperty), { action ->
+        val acts = if (gardenSigned()) sample.acts.map { act ->
+            if (act.needsYourSignature) act.copy(status = ActStatus.SIGNED, needsYourSignature = false) else act
+        } else sample.acts
+        ActsScreen(sample.copy(selectedProperty = selectedProperty, acts = acts), { action ->
             val destination = when (action) {
                 is ActsAction.SelectProperty -> {
                     selectedProperty = action.property
@@ -36,13 +44,13 @@ internal fun NavGraphBuilder.actDestinations(navController: NavHostController) {
                     R.string.acts_return_number -> Routes.ACT_WAITING_SIGNATURE
                     R.string.acts_inspection -> Routes.INSPECTION_REPORT
                     R.string.acts_checkin_forest -> "${Routes.ACT_CHECKIN_SIGNED}?disagreements=true"
+                    R.string.acts_checkin_garden -> Routes.GARDEN_CHECKIN
+                    R.string.act_checkin -> Routes.PROPERTY_DRAFT
                     else -> null
                 }
-                is ActsAction.Tab -> when (action.tab) {
-                    BottomTab.PROPERTIES -> if (navController.popBackStack(Routes.PROPERTIES, false)) null else Routes.PROPERTIES
-                    BottomTab.ACTS -> null
-                    BottomTab.AI -> Routes.AI_HOME
-                    BottomTab.PROFILE -> Routes.PROFILE
+                is ActsAction.Tab -> {
+                    navController.selectTab(action.tab)
+                    null
                 }
                 ActsAction.Camera -> Routes.CAMERA_ACTION_SHEET
             }
@@ -68,31 +76,50 @@ internal fun NavGraphBuilder.actDestinations(navController: NavHostController) {
         ActScreen(state, { if (it == ActAction.BACK) navController.popBackStack() })
     }
 
-    composable(Routes.SIGN_CONFIRM) {
-        SignConfirmScreen(SignConfirmPreviewData.Confirmation, { action ->
+    composable(Routes.GARDEN_CHECKIN) {
+        ActScreen(ActPreviewData.gardenCheckIn(gardenSigned()), { action ->
             when (action) {
-                SignConfirmAction.Back -> navController.popBackStack()
-                SignConfirmAction.RequestCode -> navController.navigate(Routes.SIGN_INVALID_SMS) {
-                    popUpTo(Routes.SIGN_CONFIRM) { inclusive = true }
-                }
-                SignConfirmAction.ToggleAccepted, is SignConfirmAction.Key -> Unit
+                ActAction.BACK -> navController.popBackStack()
+                ActAction.SIGN -> navController.navigate("${Routes.SIGN_CONFIRM}?checkin=true")
+                else -> Unit
             }
         })
     }
-    composable(Routes.SIGN_INVALID_SMS) {
+    val checkInArgument = listOf(navArgument("checkin") { type = NavType.BoolType; defaultValue = false })
+    composable("${Routes.SIGN_CONFIRM}?checkin={checkin}", checkInArgument) { entry ->
+        val checkIn = entry.arguments?.getBoolean("checkin") == true
+        val state = if (checkIn) SignConfirmUiState.Confirmation(ActPreviewData.gardenCheckIn(false), null)
+            else SignConfirmPreviewData.Confirmation
+        SignConfirmScreen(state, { action ->
+            when (action) {
+                SignConfirmAction.Back -> navController.popBackStack()
+                SignConfirmAction.RequestCode -> navController.navigate("${Routes.SIGN_INVALID_SMS}?checkin=$checkIn") {
+                    popUpTo(entry.destination.id) { inclusive = true }
+                }
+                else -> Unit
+            }
+        })
+    }
+    composable("${Routes.SIGN_INVALID_SMS}?checkin={checkin}", checkInArgument) { entry ->
+        val checkIn = entry.arguments?.getBoolean("checkin") == true
         val sample = SignConfirmPreviewData.InvalidCode
-        var accepted by rememberSaveable { mutableStateOf(sample.accepted) }
-        var digits by rememberSaveable { mutableStateOf(sample.digits) }
-        var invalid by rememberSaveable { mutableStateOf(sample.invalid) }
-        SignConfirmScreen(sample.copy(accepted = accepted, digits = digits, invalid = invalid), { action ->
+        var accepted by rememberSaveable { mutableStateOf(false) }
+        var digits by rememberSaveable { mutableStateOf("") }
+        val invalid = digits.length == 6 && digits != SignConfirmPreviewData.validCode
+        SignConfirmScreen(sample.copy(amounts = sample.amounts.takeUnless { checkIn }, accepted = accepted, digits = digits, invalid = invalid), { action ->
             when (action) {
                 SignConfirmAction.Back -> navController.popBackStack()
                 SignConfirmAction.ToggleAccepted -> accepted = !accepted
-                is SignConfirmAction.Key -> {
-                    val next = action.digit?.let { (digits + it).take(sample.digits.length) } ?: digits.dropLast(1)
-                    if (digits != next) {
-                        digits = next
-                        invalid = false
+                is SignConfirmAction.Key -> if (accepted) {
+                    val prefix = if (invalid && action.digit != null) "" else digits
+                    digits = action.digit?.let { (prefix + it).take(6) } ?: prefix.dropLast(1)
+                    if (digits == SignConfirmPreviewData.validCode) {
+                        if (checkIn) {
+                            signGarden()
+                            navController.popBackStack(Routes.GARDEN_CHECKIN, false)
+                        } else navController.navigate(Routes.ACT_SIGNED_DISAGREEMENTS) {
+                            popUpTo(Routes.ACT_OLD) { inclusive = true }
+                        }
                     }
                 }
                 SignConfirmAction.RequestCode -> Unit

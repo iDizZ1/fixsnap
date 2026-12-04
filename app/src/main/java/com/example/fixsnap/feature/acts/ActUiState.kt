@@ -20,6 +20,7 @@ data class ActUiState(
 )
 
 sealed interface ActContent {
+    data class GardenCheckIn(val signed: Boolean) : ActContent
     data class ToSign(val amounts: ActAmounts, val changes: List<ActChange>) : ActContent
     data class WaitingForOtherParty(val amounts: ActAmounts, val changes: List<ActChange>) : ActContent
     data class SignedReturn(val amounts: ActAmounts, val disagreement: ActDisagreement) : ActContent

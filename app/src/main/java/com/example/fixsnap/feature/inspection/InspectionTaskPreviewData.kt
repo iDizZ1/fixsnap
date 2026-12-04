@@ -13,6 +13,7 @@ object InspectionTaskPreviewData {
         comment = stringResource(R.string.inspection_task_comment),
         dueDate = "27.10",
         daysLeft = R.string.inspection_days_seven,
+        captureTime = "20.10, 13:24",
         referenceDate = ComparePreviewData.Before,
         rooms = listOf(
             InspectionTaskRoom(R.string.property_room_living, angleCount = 6, captured = 6),

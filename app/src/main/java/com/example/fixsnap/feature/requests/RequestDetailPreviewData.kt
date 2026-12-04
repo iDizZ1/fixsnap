@@ -2,6 +2,7 @@ package com.example.fixsnap.feature.requests
 
 import com.example.fixsnap.R
 import com.example.fixsnap.domain.model.RequestStatus
+import com.example.fixsnap.feature.assistant.RepairStepPreviewData
 
 internal object RequestDetailPreviewData {
     val OwnerReply = RequestDetailUiState(
@@ -31,8 +32,23 @@ internal object RequestDetailPreviewData {
             stepsDone = 5,
             stepsTotal = 5,
             helpful = true,
+            instructionSummary = R.string.requests_repair_summary,
         ),
     )
+    val SiphonRepair = Repair.copy(
+        number = OwnerReply.number,
+        title = OwnerReply.title,
+        location = OwnerReply.location,
+        content = (Repair.content as RequestDetailContent.Repair).copy(
+            before = (OwnerReply.content as RequestDetailContent.Owner).photos.first(),
+            assessment = RequestAssessment(R.string.requests_ai_title, R.string.requests_ai_comparison),
+            ownerResponseAt = null,
+            stepsDone = RepairStepPreviewData.SiphonGuide.steps.size,
+            stepsTotal = RepairStepPreviewData.SiphonGuide.steps.size,
+            helpful = null,
+        ),
+    )
+
     val Outlet = RequestDetailUiState(
         null, R.string.requests_outlet, R.string.requests_outlet_location, RequestStatus.WITH_OWNER,
         RequestDetailContent.Owner(

@@ -27,7 +27,7 @@ import com.example.fixsnap.feature.requests.RequestSample
 import com.example.fixsnap.feature.requests.RequestsListAction
 import com.example.fixsnap.feature.requests.RequestsListPreviewData
 import com.example.fixsnap.feature.requests.RequestsListScreen
-import com.example.fixsnap.ui.components.BottomTab
+import com.example.fixsnap.domain.model.ContractStatus
 
 internal fun NavGraphBuilder.g8Destinations(navController: NavHostController) {
     requestsListDestination(navController)
@@ -94,14 +94,20 @@ private fun NavGraphBuilder.requestDetailDestinations(navController: NavHostCont
         })
     }
 
-    composable(Routes.REQUEST_DETAIL_REPAIR) {
-        val sample = RequestDetailPreviewData.Repair
+    composable(
+        "${Routes.REQUEST_DETAIL_REPAIR}?crack={crack}",
+        arguments = listOf(navArgument("crack") { type = NavType.BoolType; defaultValue = true }),
+    ) { entry ->
+        val crack = entry.arguments?.getBoolean("crack") != false
+        val sample = if (crack) RequestDetailPreviewData.Repair else RequestDetailPreviewData.SiphonRepair
         val content = sample.content as RequestDetailContent.Repair
         var helpful by rememberSaveable { mutableStateOf(content.helpful) }
         RequestDetailScreen(sample.copy(content = content.copy(helpful = helpful)), { action ->
             when (action) {
                 Tap.BACK -> navController.popBackStack()
-                Tap.ADD_PHOTO, Tap.RETAKE -> navController.navigate(Routes.CAMERA)
+                Tap.ADD_PHOTO, Tap.RETAKE -> navController.navigate(Routes.repairPhoto(crack))
+                Tap.INSTRUCTION -> navController.navigate("${Routes.REPAIR_STEP}?example=${if (crack) "CRACK" else "SIPHON"}&step=0")
+                Tap.CONFIRM_REPAIR, Tap.CANCEL -> navController.popBackStack()
                 is RequestDetailAction.Feedback -> helpful = action.helpful
                 else -> Unit
             }
@@ -124,11 +130,12 @@ private fun NavGraphBuilder.notificationsDestination(navController: NavHostContr
                         NotificationEvent.OUTLET -> urgentRequestRoute()
                         NotificationEvent.COMPARE -> Routes.COMPARE_OLD
                         NotificationEvent.CHECKOUT -> Routes.PROPERTY_HISTORY
-                        NotificationEvent.CHECK_IN -> Routes.ACTS_HOME
+                        NotificationEvent.CHECK_IN -> Routes.GARDEN_CHECKIN
                         NotificationEvent.REPLY -> Routes.REQUESTS_LIST
                         NotificationEvent.LEAK -> Routes.REQUEST_DETAIL_OWNER
                         NotificationEvent.INSPECTION -> Routes.INSPECTION_TASK
-                        NotificationEvent.INVITE, NotificationEvent.INVENTORY -> Routes.PROPERTY
+                        NotificationEvent.INVITE -> Routes.propertyStatus(ContractStatus.UNDER_REVIEW)
+                        NotificationEvent.INVENTORY -> Routes.TENANT_INVENTORY
                     })
                 }
             }
@@ -152,13 +159,15 @@ private fun NavGraphBuilder.profileDestination(navController: NavHostController)
                     }
                     null
                 }
-                is ProfileAction.Tab -> when (action.tab) {
-                    BottomTab.PROPERTIES -> if (navController.popBackStack(Routes.PROPERTIES, false)) null else Routes.PROPERTIES
-                    BottomTab.ACTS -> Routes.ACTS_HOME
-                    BottomTab.AI -> Routes.AI_HOME
-                    BottomTab.PROFILE -> null
+                is ProfileAction.Tab -> {
+                    navController.selectTab(action.tab)
+                    null
                 }
                 ProfileAction.Tap.CAMERA -> Routes.CAMERA_ACTION_SHEET
+                ProfileAction.Tap.SIGN_OUT -> {
+                    navController.navigate(Routes.ONBOARDING) { popUpTo(navController.graph.id) }
+                    null
+                }
                 is ProfileAction.Tap -> null
             }
             if (route != null) navController.navigate(route) { launchSingleTop = true }

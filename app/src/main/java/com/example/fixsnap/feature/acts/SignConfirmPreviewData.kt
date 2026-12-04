@@ -1,6 +1,7 @@
 package com.example.fixsnap.feature.acts
 
 internal object SignConfirmPreviewData {
+    const val validCode = "123456"
     val Confirmation = SignConfirmUiState.Confirmation(ActPreviewData.ToSign, ActPreviewData.Amounts)
     val InvalidCode = SignConfirmUiState.Code(
         amounts = ActPreviewData.Amounts,

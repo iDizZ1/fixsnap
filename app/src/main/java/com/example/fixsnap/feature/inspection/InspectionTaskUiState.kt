@@ -9,6 +9,7 @@ data class InspectionTaskUiState(
     val dueDate: String,
     @param:StringRes val daysLeft: Int,
     val referenceDate: String,
+    val captureTime: String,
     val rooms: List<InspectionTaskRoom>,
     @param:StringRes val expandedRoom: Int?,
 )

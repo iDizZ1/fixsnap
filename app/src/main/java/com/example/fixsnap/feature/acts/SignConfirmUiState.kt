@@ -1,10 +1,10 @@
 package com.example.fixsnap.feature.acts
 
 sealed interface SignConfirmUiState {
-    data class Confirmation(val act: ActUiState, val amounts: ActAmounts) : SignConfirmUiState
+    data class Confirmation(val act: ActUiState, val amounts: ActAmounts?) : SignConfirmUiState
 
     data class Code(
-        val amounts: ActAmounts,
+        val amounts: ActAmounts?,
         val maskedPhone: String,
         val digits: String,
         val attemptsLeft: Int,

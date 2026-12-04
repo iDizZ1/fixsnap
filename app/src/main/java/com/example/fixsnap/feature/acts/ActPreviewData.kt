@@ -76,5 +76,15 @@ internal object ActPreviewData {
         content = ActContent.SignedCheckIn(Amounts.deposit, ActDisagreement(R.string.act_laminate, R.string.act_laminate_positions)),
     )
 
+    fun gardenCheckIn(signed: Boolean) = ActUiState(
+        toolbarTitle = R.string.act_checkin,
+        title = R.string.act_checkin_title,
+        address = R.string.properties_garden,
+        number = "2026-031",
+        status = if (signed) ActStatus.SIGNED else ActStatus.AWAITING_SIGNATURE,
+        statistics = listOf(ActStatistic(5, R.string.act_rooms), ActStatistic(31, R.string.act_items)),
+        content = ActContent.GardenCheckIn(signed),
+    )
+
     val CheckInWithDisagreements = SignedCheckIn.copy(status = ActStatus.SIGNED_WITH_DISAGREEMENTS)
 }
