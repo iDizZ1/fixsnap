@@ -174,13 +174,7 @@ fun AppNavHost(
         inspectionDestinations(navController)
 
         // G7 · Акты и подписание
-        placeholder(Routes.ACT_OLD, R.string.navigation_act_old)
-        placeholder(Routes.ACTS_HOME, R.string.navigation_acts_home)
-        placeholder(Routes.ACT_WAITING_SIGNATURE, R.string.navigation_act_waiting_signature)
-        placeholder(Routes.ACT_SIGNED_DISAGREEMENTS, R.string.navigation_act_signed_disagreements)
-        placeholder(Routes.ACT_CHECKIN_SIGNED, R.string.navigation_act_checkin_signed)
-        placeholder(Routes.SIGN_INVALID_SMS, R.string.navigation_sign_invalid_sms)
-        placeholder(Routes.SIGN_CONFIRM, R.string.navigation_sign_confirm)
+        actDestinations(navController)
 
         // G8 · Заявки, уведомления, профиль
         placeholder(Routes.REQUESTS_LIST, R.string.navigation_requests_list)
