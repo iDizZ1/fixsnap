@@ -177,11 +177,7 @@ fun AppNavHost(
         actDestinations(navController)
 
         // G8 · Заявки, уведомления, профиль
-        placeholder(Routes.REQUESTS_LIST, R.string.navigation_requests_list)
-        placeholder(Routes.REQUEST_DETAIL_OWNER, R.string.navigation_request_detail_owner)
-        placeholder(Routes.REQUEST_DETAIL_REPAIR, R.string.navigation_request_detail_repair)
-        placeholder(Routes.NOTIFICATIONS, R.string.navigation_notifications)
-        placeholder(Routes.PROFILE, R.string.navigation_profile)
+        g8Destinations(navController)
 
         // G9 · Новый объект и приглашение
         placeholder(Routes.NEW_PROPERTY_ADDRESS, R.string.navigation_new_property_address)
@@ -245,7 +241,8 @@ private fun NavGraphBuilder.propertiesDestination(
                 }
                 is PropertiesAction.Alert -> when (action.alert) {
                     PropertyAlert.CHANGES -> Routes.COMPARE_OLD
-                    PropertyAlert.LEAK, PropertyAlert.URGENT -> Routes.REQUEST_DETAIL_OWNER
+                    PropertyAlert.LEAK -> Routes.REQUEST_DETAIL_OWNER
+                    PropertyAlert.URGENT -> urgentRequestRoute()
                     PropertyAlert.SIGNATURE -> Routes.ACT_WAITING_SIGNATURE
                     PropertyAlert.DISPUTES -> Routes.ITEM_DISPUTE_OWNER
                     PropertyAlert.INSPECTION -> Routes.INSPECTION_TASK
