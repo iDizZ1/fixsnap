@@ -37,10 +37,13 @@ internal fun NavGraphBuilder.newPropertyDestinations(navController: NavHostContr
         InviteTenantScreen(InviteTenantPreviewData.Invitation, { action ->
             when (action) {
                 InviteTenantAction.CLOSE -> navController.closeNewProperty()
-                InviteTenantAction.START_INVENTORY -> navController.navigate(Routes.PROPERTY_DRAFT) {
-                    val start = navController.newPropertyStartId() ?: entry.destination.id
-                    popUpTo(start) { inclusive = true }
-                    launchSingleTop = true
+                InviteTenantAction.START_INVENTORY -> {
+                    val fromWizard = navController.newPropertyStartId() != null
+                    if (fromWizard) navController.navigate(Routes.PROPERTIES) { popUpTo(navController.graph.id) }
+                    navController.navigate(Routes.PROPERTY_DRAFT) {
+                        if (!fromWizard) popUpTo(entry.destination.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
                 InviteTenantAction.SHARE, InviteTenantAction.COPY, InviteTenantAction.RESEND -> Unit
             }

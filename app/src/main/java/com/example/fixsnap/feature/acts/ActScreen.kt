@@ -77,6 +77,7 @@ fun ActScreen(state: ActUiState, onAction: (ActAction) -> Unit, modifier: Modifi
                 ActHeader(state)
                 if (state.statistics.isNotEmpty()) Statistics(state.statistics)
                 when (val content = state.content) {
+                    is ActContent.GardenCheckIn -> Unit
                     is ActContent.ToSign -> {
                         ChangesCard(content.changes, showNote = false)
                         ReturnAmounts(content.amounts, showDeductionTotal = true)
@@ -283,6 +284,10 @@ private fun ActFooter(content: ActContent, onAction: (ActAction) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.X2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X4)) {
                 when (content) {
+                    is ActContent.GardenCheckIn -> if (content.signed) {
+                        ActDownloadButton({ onAction(ActAction.DOWNLOAD) }, Modifier.weight(1f))
+                        SecondaryButton(stringResource(R.string.property_share), { onAction(ActAction.SHARE) }, Modifier.weight(1f), icon = Icons.Rounded.IosShare)
+                    }
                     is ActContent.ToSign -> {
                         SecondaryButton(stringResource(R.string.item_dispute), { onAction(ActAction.DISPUTE) }, Modifier.weight(1f))
                         SecondaryButton(stringResource(R.string.act_pdf), { onAction(ActAction.DOWNLOAD) }, Modifier.weight(1f), icon = Icons.Rounded.FileDownload)
@@ -298,6 +303,9 @@ private fun ActFooter(content: ActContent, onAction: (ActAction) -> Unit) {
                 }
             }
             when (content) {
+                is ActContent.GardenCheckIn -> if (!content.signed) {
+                    PrimaryButton(stringResource(R.string.act_sign_sms), { onAction(ActAction.SIGN) }, icon = Icons.Rounded.VerifiedUser)
+                }
                 is ActContent.ToSign -> PrimaryButton(stringResource(R.string.act_sign_sms), { onAction(ActAction.SIGN) }, icon = Icons.Rounded.VerifiedUser)
                 is ActContent.WaitingForOtherParty -> PrimaryButton(
                     stringResource(R.string.act_revoke), { onAction(ActAction.REVOKE) },
@@ -307,6 +315,18 @@ private fun ActFooter(content: ActContent, onAction: (ActAction) -> Unit) {
             }
         }
     }
+}
+
+@Preview(name = "Заселение на Садовой", widthDp = 390, showBackground = true)
+@Composable
+private fun GardenCheckInPreview() {
+    FixsnapTheme { ActScreen(ActPreviewData.gardenCheckIn(false), {}) }
+}
+
+@Preview(name = "Заселение на Садовой подписано", widthDp = 390, showBackground = true)
+@Composable
+private fun GardenSignedPreview() {
+    FixsnapTheme { ActScreen(ActPreviewData.gardenCheckIn(true), {}) }
 }
 
 @Preview(name = "09", widthDp = 390, heightDp = 844, showBackground = true)

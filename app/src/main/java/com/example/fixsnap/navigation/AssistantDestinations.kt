@@ -90,13 +90,8 @@ private fun NavGraphBuilder.homeDestination(navController: NavHostController) {
                         AiConsultationExample.OUTLET -> Routes.AI_DANGER
                     },
                 )
-                is AiHomeAction.Tab -> when (action.tab) {
-                    BottomTab.AI -> historyOnly = false
-                    BottomTab.PROPERTIES -> {
-                        if (!navController.popBackStack(Routes.PROPERTIES, inclusive = false)) navController.navigate(Routes.PROPERTIES)
-                    }
-                    BottomTab.ACTS -> navController.navigate(Routes.ACTS_HOME)
-                    BottomTab.PROFILE -> navController.navigate(Routes.PROFILE)
+                is AiHomeAction.Tab -> {
+                    if (action.tab == BottomTab.AI) historyOnly = false else navController.selectTab(action.tab)
                 }
             }
         })
@@ -238,7 +233,7 @@ private fun NavGraphBuilder.answerDestination(route: String, sample: AiAnswerUiS
                     navController.navigate("${Routes.REPAIR_STEP}?$EXAMPLE=${example.name}&$STEP=0")
                 }
                 AiAnswerAction.SendToOwner, AiAnswerAction.RecordOnly, AiAnswerAction.OpenRequest ->
-                    navController.navigate(Routes.REQUEST_DETAIL_OWNER)
+                    navController.navigate(if (route == Routes.AI_DANGER) urgentRequestRoute() else Routes.REQUEST_DETAIL_OWNER)
                 AiAnswerAction.Retake -> navController.navigate(Routes.AI_PICK_ITEM)
                 AiAnswerAction.SendMessage -> {
                     input = ""
@@ -262,7 +257,8 @@ private fun NavGraphBuilder.repairDestination(navController: NavHostController) 
             },
         ),
     ) { entry ->
-        val guide = if (entry.arguments?.getString(EXAMPLE) == AiConsultationExample.CRACK.name) {
+        val crack = entry.arguments?.getString(EXAMPLE) == AiConsultationExample.CRACK.name
+        val guide = if (crack) {
             RepairStepPreviewData.CrackGuide
         } else {
             RepairStepPreviewData.SiphonGuide
@@ -275,7 +271,7 @@ private fun NavGraphBuilder.repairDestination(navController: NavHostController) 
                 RepairStepAction.Previous -> step = (step - 1).coerceAtLeast(0)
                 RepairStepAction.Next -> step = (step + 1).coerceAtMost(guide.steps.lastIndex)
                 RepairStepAction.ToggleSteps -> expanded = !expanded
-                RepairStepAction.TakeAfterPhoto -> navController.navigate(Routes.CAMERA)
+                RepairStepAction.TakeAfterPhoto -> navController.navigate(Routes.repairPhoto(crack))
                 is RepairStepAction.SelectStep -> {
                     step = action.index
                     expanded = false

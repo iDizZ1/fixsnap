@@ -66,7 +66,7 @@ private fun ConfirmationSheet(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val title = stringResource(R.string.act_sign_confirm_question)
+    val title = stringResource(if (state.amounts == null) R.string.act_sign_checkin_question else R.string.act_sign_confirm_question)
     val close = { onAction(SignConfirmAction.Back) }
     Box(modifier.fillMaxSize()) {
         ActScreen(state.act, {}, Modifier.clearAndSetSemantics {})
@@ -85,10 +85,12 @@ private fun ConfirmationSheet(
                     stringResource(R.string.act_sign_confirm_hint),
                     style = MaterialTheme.typography.bodyLarge, color = AppTheme.extra.muted, textAlign = TextAlign.Center,
                 )
-                ActAmountSummary(
-                    state.amounts.deposit, state.amounts.deduction, state.amounts.refund,
-                    sheet = true, note = stringResource(R.string.act_owner_amounts), showDeductionTotal = true,
-                )
+                state.amounts?.let { amounts ->
+                    ActAmountSummary(
+                        amounts.deposit, amounts.deduction, amounts.refund,
+                        sheet = true, note = stringResource(R.string.act_owner_amounts), showDeductionTotal = true,
+                    )
+                }
                 PrimaryButton(
                     stringResource(R.string.act_sign_request_code), { onAction(SignConfirmAction.RequestCode) },
                     icon = Icons.Rounded.VerifiedUser,
@@ -119,12 +121,14 @@ private fun CodeEntry(
                 verticalArrangement = Arrangement.spacedBy(Spacing.X3),
             ) {
                 InspectionCard {
-                    Text(stringResource(R.string.acts_return_number), style = AppText.Text13Strong, color = AppTheme.extra.muted)
-                    ActAmountLine(stringResource(R.string.act_refund), actCurrency(state.amounts.refund), prominent = true)
-                    Text(
-                        stringResource(R.string.act_sign_deposit_summary, actCurrency(state.amounts.deposit), actCurrency(state.amounts.deduction)),
-                        style = AppText.Text13, color = AppTheme.extra.muted,
-                    )
+                    Text(stringResource(if (state.amounts == null) R.string.acts_checkin_garden else R.string.acts_return_number), style = AppText.Text13Strong, color = AppTheme.extra.muted)
+                    state.amounts?.let { amounts ->
+                        ActAmountLine(stringResource(R.string.act_refund), actCurrency(amounts.refund), prominent = true)
+                        Text(
+                            stringResource(R.string.act_sign_deposit_summary, actCurrency(amounts.deposit), actCurrency(amounts.deduction)),
+                            style = AppText.Text13, color = AppTheme.extra.muted,
+                        )
+                    }
                 }
                 ActConsent(state.accepted) { onAction(SignConfirmAction.ToggleAccepted) }
                 Spacer(Modifier.height(Spacing.X1))

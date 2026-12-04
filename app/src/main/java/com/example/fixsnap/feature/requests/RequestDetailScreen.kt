@@ -206,20 +206,22 @@ private fun RepairRequest(state: RequestDetailUiState, content: RequestDetailCon
         RequestPhoto(content.after, Modifier.weight(1f).aspectRatio(175f / 150f), label = stringResource(R.string.requests_after_repair), after = true)
     }
     Assessment(content.assessment, onAction)
-    RequestPanel {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X2), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(stringResource(R.string.uikit_owner_initials), size = Spacing.X8 - Spacing.X1)
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.onboarding_owner_signed), style = MaterialTheme.typography.titleMedium)
-                Text(content.ownerResponseAt, style = AppText.Text13, color = AppTheme.extra.muted)
+    content.ownerResponseAt?.let { ownerResponseAt ->
+        RequestPanel {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.X2), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(stringResource(R.string.uikit_owner_initials), size = Spacing.X8 - Spacing.X1)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.onboarding_owner_signed), style = MaterialTheme.typography.titleMedium)
+                    Text(ownerResponseAt, style = AppText.Text13, color = AppTheme.extra.muted)
+                }
+                StatusChip(stringResource(R.string.requests_compensation))
             }
-            StatusChip(stringResource(R.string.requests_compensation))
+            Text(stringResource(R.string.requests_compensation_note), style = MaterialTheme.typography.bodyLarge)
         }
-        Text(stringResource(R.string.requests_compensation_note), style = MaterialTheme.typography.bodyLarge)
     }
     ActionCardRow(
         stringResource(R.string.requests_repair_progress, content.stepsDone, content.stepsTotal),
-        stringResource(R.string.requests_repair_summary),
+        content.instructionSummary?.let { stringResource(it) }.orEmpty(),
         Icons.Rounded.Build, colors.onSurface, colors.surface,
         { onAction(Tap.INSTRUCTION) }, verticalPadding = Spacing.X3,
     )

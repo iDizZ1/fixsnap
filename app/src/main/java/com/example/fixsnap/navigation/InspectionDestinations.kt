@@ -3,6 +3,7 @@ package com.example.fixsnap.navigation
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,7 +89,7 @@ private fun CompareDestination(sample: CompareUiState, navController: NavHostCon
             CompareAction.TogglePossible -> possibleExpanded = !possibleExpanded
             CompareAction.Retake -> navController.navigate(Routes.CAMERA_INSPECTION_BEFORE)
             CompareAction.CreateAct -> navController.navigate(if (overview != null) Routes.COMPARE_OWNER else Routes.ACT_WAITING_SIGNATURE)
-            CompareAction.SendResponse -> navController.navigate(Routes.ACT_WAITING_SIGNATURE)
+            CompareAction.SendResponse -> navController.navigate(Routes.ACT_OLD)
             CompareAction.OpenDispute -> navController.navigate(Routes.ITEM_DISPUTE_OWNER)
             CompareAction.OpenRequest -> navController.navigate(Routes.REQUEST_DETAIL_OWNER)
             is CompareAction.SelectMode -> mode = action.mode
@@ -186,8 +187,14 @@ private fun NavGraphBuilder.inspectionTaskDestination(navController: NavHostCont
         val roomIds = entry.arguments?.getString("rooms").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
         val deadline = requestSample.deadlines.getOrNull(entry.arguments?.getInt("deadline") ?: 1)
         val demoRooms = sample.rooms.associateBy { it.name }
-        val rooms = if (roomIds.isEmpty()) sample.rooms else requestSample.rooms.filter { it.name in roomIds }.map { room ->
+        val initialRooms = if (roomIds.isEmpty()) sample.rooms else requestSample.rooms.filter { it.name in roomIds }.map { room ->
             demoRooms[room.name] ?: InspectionTaskRoom(room.name, room.angles, captured = 0)
+        }
+        val rooms = initialRooms.map { room ->
+            val captured by entry.savedStateHandle.getStateFlow("captured/${room.name}", room.captured).collectAsState()
+            room.copy(captured = captured, angles = room.angles.mapIndexed { index, angle ->
+                angle.copy(next = index == captured, capturedAt = angle.capturedAt ?: sample.captureTime.takeIf { index < captured })
+            })
         }
         val taskComment = if (roomIds.isEmpty()) {
             sample.comment
@@ -206,7 +213,15 @@ private fun NavGraphBuilder.inspectionTaskDestination(navController: NavHostCont
         InspectionTaskScreen(state, { action ->
             when (action) {
                 InspectionTaskAction.Back -> navController.popBackStack()
-                InspectionTaskAction.ContinueCapture, is InspectionTaskAction.CaptureAngle -> navController.navigate(Routes.CAMERA_INSPECTION_BEFORE)
+                InspectionTaskAction.ContinueCapture, is InspectionTaskAction.CaptureAngle -> {
+                    val room = rooms.firstOrNull {
+                        it.captured < it.angleCount && (action !is InspectionTaskAction.CaptureAngle || it.name == expanded)
+                    }
+                    if (room != null) {
+                        val subject = room.angles.getOrNull(room.captured)?.title ?: R.string.inspection_angle_overview
+                        navController.navigate("${Routes.CAMERA_INSPECTION_BEFORE}?room=${room.name}&subject=$subject&angle=${room.captured + 1}&total=${room.angleCount}")
+                    }
+                }
                 InspectionTaskAction.Send -> navController.navigate(Routes.INSPECTION_REPORT)
                 is InspectionTaskAction.ToggleRoom -> expanded = if (expanded == action.room) null else action.room
             }

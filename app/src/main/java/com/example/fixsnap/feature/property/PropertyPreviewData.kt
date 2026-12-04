@@ -79,18 +79,29 @@ object PropertyPreviewData {
     )
 
     val Checkout = Active.copy(status = ContractStatus.CHECKOUT_WINDOW, requestCount = 3, activeTab = PropertyTab.HISTORY)
+    val TenantReview = Active.copy(
+        status = ContractStatus.UNDER_REVIEW,
+        role = Role.TENANT,
+        address = R.string.properties_garden,
+        details = R.string.acts_garden_checkin,
+        owner = PropertyParticipant(R.string.property_garden_owner, R.string.property_garden_initials),
+        tenant = owner,
+        inventorySigned = false,
+        roomCount = 5,
+        itemCount = 31,
+    )
     val OwnerMenu = Active.copy(ownerMenuOpen = true)
 
     fun forStatus(status: ContractStatus): PropertyUiState = when (status) {
         ContractStatus.DRAFT_INVENTORY, ContractStatus.NO_TENANT, ContractStatus.INVENTORY_READY ->
             Draft.copy(status = status, tenant = tenant.takeIf { status == ContractStatus.INVENTORY_READY })
-        ContractStatus.UNDER_REVIEW, ContractStatus.HAS_DISPUTES, ContractStatus.READY_TO_SIGN ->
+        ContractStatus.READY_TO_SIGN -> TenantReview.copy(status = status)
+        ContractStatus.UNDER_REVIEW, ContractStatus.HAS_DISPUTES ->
             Active.copy(
                 status = status,
                 inventorySigned = false,
                 disputes = if (status == ContractStatus.HAS_DISPUTES) 2 else 0,
-                address = if (status == ContractStatus.READY_TO_SIGN) R.string.properties_garden else R.string.properties_gagarin,
-                role = if (status == ContractStatus.READY_TO_SIGN) Role.TENANT else Role.OWNER,
+                address = R.string.properties_gagarin,
             )
         ContractStatus.ACTIVE -> Active
         ContractStatus.CHECKOUT_WINDOW -> Checkout
