@@ -1,6 +1,5 @@
 package com.example.fixsnap.navigation
 
-import androidx.annotation.StringRes
 import com.example.fixsnap.domain.model.ContractStatus
 import com.example.fixsnap.feature.properties.CameraTask
 import com.example.fixsnap.feature.properties.PropertiesAction
@@ -27,7 +26,6 @@ import androidx.navigation.compose.rememberNavController
 import com.example.fixsnap.feature.errors.ErrorsScreen
 import com.example.fixsnap.feature.errors.ErrorsPreviewData
 import com.example.fixsnap.R
-import com.example.fixsnap.ui.components.PlaceholderScreen
 import com.example.fixsnap.feature.property.OwnerMenuOption
 import com.example.fixsnap.feature.property.PropertyAction
 import com.example.fixsnap.feature.property.PropertyPreviewData
@@ -180,15 +178,8 @@ fun AppNavHost(
         g8Destinations(navController)
 
         // G9 · Новый объект и приглашение
-        placeholder(Routes.NEW_PROPERTY_ADDRESS, R.string.navigation_new_property_address)
-        placeholder(Routes.NEW_PROPERTY_ROOMS, R.string.navigation_new_property_rooms)
-        placeholder(Routes.NEW_PROPERTY_CONTRACT, R.string.navigation_new_property_contract)
-        placeholder(Routes.INVITE_TENANT, R.string.navigation_invite_tenant)
+        newPropertyDestinations(navController)
     }
-}
-
-private fun NavGraphBuilder.placeholder(route: String, @StringRes name: Int) {
-    composable(route) { PlaceholderScreen(name = stringResource(name)) }
 }
 
 private fun NavGraphBuilder.propertiesDestination(
