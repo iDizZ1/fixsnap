@@ -1,10 +1,10 @@
 name: 'Setup Android SDK Environment'
-description: 'Восстанавливает кэш Android SDK и настраивает переменные окружения'
+description: 'Устанавливает указанные пакеты Android SDK и настраивает переменные окружения'
 
 inputs:
   sdk-root:
     description: 'Путь к Android SDK'
-    required: true
+    required: false
     default: '/usr/local/lib/android/sdk'
   sdk-version:
     description: 'Версия SDK (например, 37.0)'
@@ -16,21 +16,12 @@ inputs:
 runs:
   using: 'composite'
   steps:
-    - name: Восстановление кэша Android SDK
-      id: cache-sdk
-      uses: actions/cache/restore@v4
-      with:
-        path: ${{ inputs.sdk-root }}
-        key: android-sdk-${{ runner.os }}-${{ inputs.sdk-version }}-${{ inputs.build-tools-version }}
-
-    - name: Установка Android SDK (fallback при промахе кэша)
-      if: steps.cache-sdk.outputs.cache-hit != 'true'
+    - name: Установка пакетов Android SDK
       uses: android-actions/setup-android@v4
       with:
         packages: 'platforms;android-${{ inputs.sdk-version }} build-tools;${{ inputs.build-tools-version }} platform-tools'
 
     - name: Настройка окружения Android SDK
-      if: steps.cache-sdk.outputs.cache-hit == 'true'
       shell: bash
       run: |
         echo "ANDROID_HOME=${{ inputs.sdk-root }}" >> "$GITHUB_ENV"
