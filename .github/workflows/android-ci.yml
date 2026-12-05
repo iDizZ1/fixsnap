@@ -121,6 +121,53 @@ jobs:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
 
+  android-test:
+    name: Instrumented Tests on emulator
+    runs-on: ubuntu-latest
+    needs: setup-sdk
+    if: github.ref == 'refs/heads/ci/setup-pipeline' || github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Настройка окружения Android SDK
+        uses: ./.github/actions/setup-android-env
+        with:
+          sdk-version: ${{ env.SDK_VERSION }}
+          build-tools-version: ${{ env.BUILD_TOOLS_VERSION }}
+
+      - name: Настройка Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Права на gradlew
+        run: chmod +x gradlew
+
+      - name: Включение KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Запуск инструментальных тестов на эмуляторе
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
+
+      - name: Загрузка отчёта инструментальных тестов
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-report
+          path: app/build/reports/androidTests/connected/
+
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
