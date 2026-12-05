@@ -29,7 +29,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -66,7 +66,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -100,7 +100,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
