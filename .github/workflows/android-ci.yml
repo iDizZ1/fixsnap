@@ -1,0 +1,118 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - ci/setup-pipeline
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/ci/setup-pipeline' || github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Установка Android SDK (API 37 + Build Tools)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+
+      - name: Настройка Gradle
+        uses: gradle/actions/setup-gradle@v4
+        # Если configuration-cache будет мешать, раскомментируем:
+        # with:
+        #   cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Права на gradlew
+        run: chmod +x gradlew
+
+      - name: Запуск линта
+        run: ./gradlew lintDebug --stacktrace
+
+      - name: Загрузка отчёта линта
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+
+  unit-tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/ci/setup-pipeline' || github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Установка Android SDK (API 37 + Build Tools)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+
+      - name: Настройка Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Права на gradlew
+        run: chmod +x gradlew
+
+      - name: Запуск модульных тестов
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Загрузка отчёта тестов
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/ci/setup-pipeline' || github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Установка JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Установка Android SDK (API 37 + Build Tools)
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
+
+      - name: Настройка Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Права на gradlew
+        run: chmod +x gradlew
+
+      - name: Сборка debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Загрузка APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/debug/*.apk
