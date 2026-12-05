@@ -12,6 +12,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  SDK_VERSION: '37.0'
+  BUILD_TOOLS_VERSION: '36.0.0'
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 jobs:
   lint:
     name: Lint
@@ -29,7 +34,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-${{ env.SDK_VERSION }} build-tools;${{ env.BUILD_TOOLS_VERSION }} platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -66,7 +71,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-${{ env.SDK_VERSION }} build-tools;${{ env.BUILD_TOOLS_VERSION }} platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -100,7 +105,7 @@ jobs:
       - name: Установка Android SDK (API 37 + Build Tools)
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37.0 build-tools;36.0.0 platform-tools'
+          packages: 'platforms;android-${{ env.SDK_VERSION }} build-tools;${{ env.BUILD_TOOLS_VERSION }} platform-tools'
 
       - name: Настройка Gradle
         uses: gradle/actions/setup-gradle@v4
