@@ -1,16 +1,28 @@
+import logging
+from datetime import UTC, datetime, timedelta
+
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 
 from app.db.session import get_db
 from app.main import create_app
 from app.modules.auth.dependencies import get_configured_auth_settings, get_current_user
 from app.modules.auth.errors import AuthError
+from app.modules.auth.sessions import create_session
+from app.modules.contracts.models import ContractParticipant
 from app.modules.invitations import service
 from app.modules.invitations.config import get_invitation_settings
+from app.modules.invitations.enums import InvitationStatus
+from app.modules.invitations.models import ContractInvitation
 from tests.test_invitations_security import invitation_settings as _invitation_settings  # noqa: F401
+from tests.test_invitations_service import fixed_invitation_clock as _fixed_clock  # noqa: F401
 from tests.test_invitations_service import scenario as _scenario  # noqa: F401
 
 
-def test_invitation_api(scenario, invitation_settings):
+def test_invitation_api(scenario, invitation_settings, caplog):
+    caplog.set_level(logging.INFO)
     db, owner, recipient, other, contract, _ = scenario
     app = create_app()
     actor = owner
@@ -27,6 +39,10 @@ def test_invitation_api(scenario, invitation_settings):
         assert details["id"] == issued["id"]
         assert {"token", "code", "invite_url", "code_hmac", "token_hash"}.isdisjoint(details)
         assert client.get(path, params={"limit": 1, "offset": 1}).json()["items"] == []
+        resent = client.post(f"{path}/{issued['id']}/resend")
+        assert resent.status_code == 201
+        assert resent.headers["Cache-Control"] == "no-store"
+        issued = resent.json()
         actor = other
         assert client.get(path).status_code == 404
         assert client.post("/api/v1/invitations/preview", json={"code": issued["code"]}).json()[
@@ -41,6 +57,9 @@ def test_invitation_api(scenario, invitation_settings):
         )
         assert bad.status_code == 422
         assert issued["token"] not in bad.text
+        assert issued["code"] not in bad.text
+        assert issued["token"] not in caplog.text
+        assert issued["code"] not in caplog.text
         accepted = client.post("/api/v1/invitations/accept", json={"token": issued["token"]})
         assert accepted.status_code == 200
         assert accepted.json()["role"] == "TENANT"
@@ -97,3 +116,99 @@ def test_new_recipient_can_accept_after_otp_login(auth_client, scenario, invitat
     response = client.post(path, headers=headers, json={"code": issued.code})
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize("reason", ["inactive_owner", "inactive_recipient", "expired", "revoked"])
+def test_inactive_accounts_and_invalid_sessions_leave_contract_unchanged(
+    scenario, invitation_settings, auth_settings, reason,
+):
+    db, owner, recipient, _, contract, another = scenario
+    app = create_app()
+    app.dependency_overrides[get_configured_auth_settings] = lambda: auth_settings
+    app.dependency_overrides[get_invitation_settings] = lambda: invitation_settings
+    app.dependency_overrides[get_db] = lambda: db
+    issued = service.issue_invitation(
+        db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
+    )
+    now = datetime.now(UTC)
+    if reason == "inactive_owner":
+        actor = owner
+        path = f"/api/v1/contracts/{another.id}/invitations"
+        body = {"recipient_phone": recipient.phone_e164}
+    else:
+        actor = recipient
+        path = "/api/v1/invitations/accept"
+        body = {"token": issued.token}
+    token_time = (
+        now - timedelta(seconds=auth_settings.access_ttl_seconds + 60)
+        if reason == "expired" else now
+    )
+    tokens = create_session(db, auth_settings, actor.id, now=token_time)
+    if reason.startswith("inactive"):
+        actor.deactivated_at = now
+    db.commit()
+    headers = {"Authorization": f"Bearer {tokens.access_token}"}
+    with TestClient(app) as client:
+        if reason == "revoked":
+            assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+        rejected = client.post(path, headers=headers, json=body)
+    assert rejected.status_code == 401
+    assert rejected.headers["WWW-Authenticate"] == "Bearer"
+    assert rejected.json()["error"]["code"] == "UNAUTHORIZED"
+    assert issued.token not in rejected.text
+    stored = db.get(ContractInvitation, issued.id, populate_existing=True)
+    assert stored.status == InvitationStatus.PENDING
+    assert db.scalar(select(func.count()).select_from(ContractInvitation)) == 1
+    assert db.scalar(select(func.count()).select_from(ContractParticipant)) == 2
+
+
+@pytest.mark.parametrize("db_failure", [InterfaceError, OperationalError, TimeoutError])
+def test_database_unavailable_uses_safe_global_response(invitation_settings, db_failure, caplog):
+    caplog.set_level(logging.INFO)
+    sent = {"token": "s" * 43}
+    app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: object()
+    app.dependency_overrides[get_invitation_settings] = lambda: invitation_settings
+
+    def unavailable():
+        if db_failure is TimeoutError:
+            raise TimeoutError("test database timeout")
+        raise db_failure("SELECT 1", sent, RuntimeError("test disconnected"))
+
+    app.dependency_overrides[get_db] = unavailable
+    with TestClient(app) as client:
+        response = client.post("/api/v1/invitations/accept", json=sent)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert sent["token"] not in response.text
+    assert sent["token"] not in caplog.text
+
+
+@pytest.mark.usefixtures("fixed_invitation_clock")
+def test_rate_limit_header_and_rejected_request_preserve_invitation(
+    scenario, invitation_settings, caplog,
+):
+    caplog.set_level(logging.INFO)
+    db, owner, recipient, _, contract, _ = scenario
+
+    issued = service.issue_invitation(
+        db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
+    )
+    settings = invitation_settings.model_copy(update={"redeem_user_limit": 1})
+    app = create_app()
+    app.dependency_overrides[get_current_user] = lambda: recipient
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_invitation_settings] = lambda: settings
+    with TestClient(app) as client:
+        preview = client.post("/api/v1/invitations/preview", json={"token": issued.token})
+        rejected = client.post("/api/v1/invitations/accept", json={"code": issued.code})
+    assert preview.status_code == 200
+    assert rejected.status_code == 429
+    assert rejected.headers["Retry-After"] == "900"
+    assert rejected.json()["error"]["code"] == "RATE_LIMITED"
+    assert issued.code not in rejected.text
+    assert issued.code not in caplog.text
+    assert issued.token not in caplog.text
+    stored = db.get(ContractInvitation, issued.id, populate_existing=True)
+    assert stored.status == InvitationStatus.PENDING
+    assert db.scalar(select(func.count()).select_from(ContractParticipant)) == 2

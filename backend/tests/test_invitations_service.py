@@ -155,6 +155,17 @@ def test_resend_expired_and_revoke(scenario, invitation_settings, monkeypatch):
         )
 
 
+@pytest.fixture(name="fixed_invitation_clock")
+def fixed_invitation_clock(monkeypatch):
+    class FixedClock:
+        @staticmethod
+        def now(tz):
+            return datetime(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr(service, "datetime", FixedClock)
+
+
+@pytest.mark.usefixtures("fixed_invitation_clock")
 def test_preview_and_accept_share_persistent_limit(scenario, invitation_settings):
     db, _, recipient, _, _, _ = scenario
     settings = invitation_settings.model_copy(update={"redeem_user_limit": 1})
@@ -164,23 +175,30 @@ def test_preview_and_accept_share_persistent_limit(scenario, invitation_settings
     db.rollback()
     with pytest.raises(RateLimitedError) as limited:
         service.accept(db, settings, recipient, unknown, IP)
-    assert 1 <= int(limited.value.headers["Retry-After"]) <= 900
+    assert limited.value.headers["Retry-After"] == "900"
 
 
+@pytest.mark.parametrize(
+    ("generator", "field", "original", "replacement"),
+    [
+        ("generate_token", "token", "a" * 43, "b" * 43),
+        ("generate_code", "code", "000042", "000043"),
+    ],
+)
 def test_secret_collision_retries_and_failed_resend_rolls_back(
-    scenario, invitation_settings, monkeypatch,
+    scenario, invitation_settings, monkeypatch, generator, field, original, replacement,
 ):
     db, owner, recipient, _, contract, another = scenario
-    tokens = iter(["a" * 43, "a" * 43, "b" * 43])
-    monkeypatch.setattr(service, "generate_token", lambda: next(tokens))
+    values = iter([original, original, replacement])
+    monkeypatch.setattr(service, generator, lambda: next(values))
     first = service.issue_invitation(
         db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
     )
     second = service.issue_invitation(
         db, invitation_settings, owner, another.id, recipient_phone=recipient.phone_e164,
     )
-    assert second.token == "b" * 43
-    monkeypatch.setattr(service, "generate_token", lambda: first.token)
+    assert getattr(second, field) == replacement
+    monkeypatch.setattr(service, generator, lambda: getattr(first, field))
     with pytest.raises(ServiceUnavailableError):
         service.issue_invitation(
             db, invitation_settings, owner, contract.id, previous_id=first.id,
@@ -198,6 +216,7 @@ def test_expiration_maintenance_closes_only_due_invitations(scenario, invitation
     assert service.expire_invitations(db, issued.expires_at) == 0
 
 
+@pytest.mark.usefixtures("fixed_invitation_clock")
 def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_settings):
     db, owner, recipient, _, contract, _ = scenario
     issued = service.issue_invitation(
@@ -220,3 +239,37 @@ def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_sett
     assert {item.role for item in contract.participants} == {ContractRole.OWNER}
     with pytest.raises(RateLimitedError):
         service.accept(db, settings, recipient, credentials, IP)
+
+
+def test_revoke_rejects_outsider_before_locking(scenario, invitation_settings, monkeypatch):
+    db, owner, recipient, other, contract, _ = scenario
+    issued = service.issue_invitation(
+        db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
+    )
+
+    def unexpected_lock(*args):
+        pytest.fail("Договор заблокирован до проверки роли")
+
+    monkeypatch.setattr(service.repository, "lock_contract", unexpected_lock)
+    with pytest.raises(NotFoundError):
+        service.revoke(db, other, contract.id, issued.id)
+    assert db.get(ContractInvitation, issued.id).status == InvitationStatus.PENDING
+
+
+def test_revoke_checks_owner_again_after_locking(scenario, invitation_settings, monkeypatch):
+    db, owner, recipient, _, contract, _ = scenario
+    issued = service.issue_invitation(
+        db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
+    )
+    lock_contract = service.repository.lock_contract
+
+    def lock_and_deactivate_owner(session, contract_id):
+        locked = lock_contract(session, contract_id)
+        owner.deactivated_at = datetime.now(UTC)
+        session.flush()
+        return locked
+
+    monkeypatch.setattr(service.repository, "lock_contract", lock_and_deactivate_owner)
+    with pytest.raises(NotFoundError):
+        service.revoke(db, owner, contract.id, issued.id)
+    assert db.get(ContractInvitation, issued.id).status == InvitationStatus.PENDING
