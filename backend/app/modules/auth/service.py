@@ -1,6 +1,173 @@
-"""Планируемые бизнес-операции:
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from math import ceil
+from uuid import UUID, uuid4
 
-Запрос и проверка SMS-кода, обновление и отзыв сессии.
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-Реализуйте здесь проверку прав и правила транзакций до подключения маршрутов.
-"""
+from app.integrations.otp.base import DeliveryOutcome, DeliveryResult, OtpProvider
+from app.modules.auth.config import AuthSettings
+from app.modules.auth.enums import ChallengePurpose, DeliveryChannel, DeliveryStatus, RateLimitScope
+from app.modules.auth.errors import AuthError
+from app.modules.auth.models import AuthChallenge
+from app.modules.auth.rate_limits import consume_rate_limit
+from app.modules.auth.security import generate_otp, make_code_hmac, normalize_phone
+
+
+@dataclass(frozen=True)
+class ChallengeIssued:
+    challenge_id: UUID
+    expires_in: int
+    resend_after: int
+
+
+def request_login_code(
+    db: Session,
+    settings: AuthSettings,
+    provider: OtpProvider,
+    *,
+    phone: str,
+    channel: DeliveryChannel,
+    client_ip: str,
+) -> ChallengeIssued:
+    try:
+        normalized_phone = normalize_phone(phone)
+    except ValueError:
+        raise AuthError("VALIDATION_ERROR") from None
+    return _issue_login_code(db, settings, provider, channel, client_ip, phone=normalized_phone)
+
+
+def resend_login_code(
+    db: Session,
+    settings: AuthSettings,
+    provider: OtpProvider,
+    *,
+    challenge_id: UUID,
+    channel: DeliveryChannel,
+    client_ip: str,
+) -> ChallengeIssued:
+    return _issue_login_code(db, settings, provider, channel, client_ip, resend_id=challenge_id)
+
+
+def _issue_login_code(
+    db: Session,
+    settings: AuthSettings,
+    provider: OtpProvider,
+    channel: DeliveryChannel,
+    client_ip: str,
+    *,
+    phone: str | None = None,
+    resend_id: UUID | None = None,
+) -> ChallengeIssued:
+    purpose = ChallengePurpose.LOGIN
+    now = datetime.now(UTC)
+    secret = settings.rate_limit_secret.get_secret_value().encode()
+    try:
+        consume_rate_limit(
+            db, scope=RateLimitScope.SEND_IP, subject=client_ip, secret=secret,
+            limit=settings.send_ip_limit, window_seconds=settings.send_window_seconds, now=now,
+        )
+        if resend_id is not None:
+            phone = db.scalar(select(AuthChallenge.phone_e164).where(
+                AuthChallenge.id == resend_id,
+                AuthChallenge.channel == channel,
+                AuthChallenge.purpose == purpose,
+            ))
+        if phone is None:
+            raise AuthError("INVALID_CODE")
+        consume_rate_limit(
+            db, scope=RateLimitScope.SEND_PHONE, subject=phone, secret=secret,
+            limit=settings.send_phone_limit, window_seconds=settings.send_window_seconds, now=now,
+        )
+        lock_key = hashlib.sha256(f"{purpose}:{phone}".encode()).digest()[:8]
+        db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(lock_key, "big", signed=True))))
+        previous = db.scalar(
+            select(AuthChallenge)
+            .where(AuthChallenge.phone_e164 == phone, AuthChallenge.purpose == purpose)
+            .order_by(AuthChallenge.created_at.desc(), AuthChallenge.id.desc())
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True),
+        )
+        now = datetime.now(UTC)
+        if resend_id is not None and (
+            previous is None or previous.id != resend_id or previous.consumed_at is not None
+        ):
+            raise AuthError("INVALID_STATE")
+
+        cooldown = timedelta(seconds=settings.otp_resend_seconds)
+        if previous is not None:
+            remaining = (previous.created_at + cooldown - now).total_seconds()
+            if remaining > 0:
+                raise AuthError("RATE_LIMITED", retry_after=ceil(remaining))
+            if previous.consumed_at is None and previous.invalidated_at is None:
+                previous.invalidated_at = now
+                db.flush()
+
+        challenge_id, code = uuid4(), generate_otp()
+        expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
+        db.add(AuthChallenge(
+            id=challenge_id,
+            phone_e164=phone,
+            purpose=purpose,
+            channel=channel,
+            provider=provider.name,
+            code_hmac=make_code_hmac(
+                settings.otp_hmac_secret.get_secret_value().encode(),
+                challenge_id, phone, purpose, channel, code,
+            ),
+            created_at=now,
+            expires_at=expires_at,
+            max_attempts=settings.otp_max_attempts,
+        ))
+    except AuthError:
+        # Учитываем запросы, отклонённые последующей проверкой или cooldown.
+        db.commit()
+        raise
+    db.commit()
+
+    ttl = max(0, ceil((expires_at - datetime.now(UTC)).total_seconds()))
+    result = DeliveryResult(DeliveryOutcome.UNKNOWN)
+    if ttl:
+        try:
+            result = provider.send_code(
+                phone, code, ttl_seconds=ttl, timeout_seconds=settings.otp_timeout_seconds,
+            )
+        except (TimeoutError, OSError):
+            pass
+
+    _finish_delivery(db, challenge_id, result)
+    finished_at = datetime.now(UTC)
+    return ChallengeIssued(
+        challenge_id,
+        max(0, ceil((expires_at - finished_at).total_seconds())),
+        max(0, ceil((now + cooldown - finished_at).total_seconds())),
+    )
+
+
+def _finish_delivery(db: Session, challenge_id: UUID, result: DeliveryResult) -> None:
+    challenge = db.get(AuthChallenge, challenge_id, with_for_update=True, populate_existing=True)
+    now = datetime.now(UTC)
+    if (
+        challenge is None
+        or challenge.delivery_status != DeliveryStatus.PENDING
+        or challenge.expires_at <= now
+        or challenge.invalidated_at is not None
+        or challenge.consumed_at is not None
+    ):
+        db.rollback()
+        raise AuthError("SERVICE_UNAVAILABLE")
+
+    challenge.delivery_status = {
+        DeliveryOutcome.ACCEPTED: DeliveryStatus.SENT,
+        DeliveryOutcome.REJECTED: DeliveryStatus.FAILED,
+        DeliveryOutcome.UNKNOWN: DeliveryStatus.UNKNOWN,
+    }[result.outcome]
+    challenge.provider_request_id = result.provider_request_id
+    if result.outcome == DeliveryOutcome.ACCEPTED:
+        challenge.last_sent_at = now
+    db.commit()
+    if result.outcome != DeliveryOutcome.ACCEPTED:
+        raise AuthError("SERVICE_UNAVAILABLE")
