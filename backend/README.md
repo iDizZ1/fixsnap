@@ -91,7 +91,7 @@ docker compose down
 
 В каждом модуле `models.py` описывает таблицы, `schemas.py` — данные API,
 `service.py` — бизнес-логику и транзакции, `router.py` — HTTP-маршруты.
-Роутеры уже подключены, но бизнес-эндпоинтов пока нет.
+Роутеры авторизации и профиля обслуживают запросы через `/api/v1`.
 Репозитории добавим, когда понадобятся.
 
 ## База данных
@@ -160,8 +160,9 @@ python -m alembic upgrade head --sql
 python -m alembic downgrade head:base --sql
 ```
 
-Откат `python -m alembic downgrade base` удаляет все семь таблиц и их данные.
-Проверяем его только на пустой или отдельной тестовой БД.
+Миграция `0002_auth` добавляет `auth_challenges`, `auth_sessions` и `auth_rate_limits`.
+Откат до `0001_domain` удаляет три таблицы авторизации и сохраняет предметные данные.
+Полный откат до `base` удаляет все таблицы и данные. Откат проверяем на отдельной тестовой БД.
 Приложение не создаёт таблицы автоматически при запуске.
 
 Для следующих изменений моделей создаём новую миграцию:
@@ -204,7 +205,8 @@ unset TEST_DATABASE_URL
 При отсутствии `TEST_DATABASE_URL` интеграционные тесты пропускаются.
 Тесты принимают только имя БД `fixsnap_test`, создают свою временную схему,
 проверяют upgrade/downgrade и удаляют эту схему после выполнения.
-Каждый тест откатывает свои изменения. Рабочие данные не затрагиваются.
+Обычные тесты откатывают свои изменения. Каждый конкурентный тест работает
+со своим набором соединений в отдельной временной схеме.
 
 ```bash
 docker compose --profile test stop db-test
@@ -231,11 +233,75 @@ docker compose exec db psql -U fixsnap -d fixsnap -c "SELECT id, lifecycle_statu
 docker compose exec db psql -U fixsnap -d fixsnap -c "SELECT contract_id, role FROM contract_participants;"
 ```
 
+## Авторизация и профиль
+
+Для локального запуска применяем миграции командой `python -m alembic upgrade head`.
+В `.env` задаём `AUTH_ENV=development`, `AUTH_OTP_PROVIDER=fake`
+и три разных секрета. Для каждого ключа отдельно генерируем случайное значение:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Значения храним в локальном `.env`. При `AUTH_ENV=disabled` запросы,
+требующие настройки авторизации, получают `503`. Тестовый провайдер
+доступен в `development` и `test`. Запуск в `production` требует боевого
+адаптера доставки, который пока отложен.
+
+| Переменные | Назначение и значения по умолчанию |
+| --- | --- |
+| `AUTH_JWT_SECRET`, `AUTH_OTP_HMAC_SECRET`, `AUTH_RATE_LIMIT_SECRET` | Три разных ключа, каждый от 32 байт |
+| `AUTH_JWT_ISSUER`, `AUTH_JWT_AUDIENCE`, `AUTH_JWT_ALGORITHM` | `fixsnap`, `fixsnap-api`, `HS256` |
+| `AUTH_OTP_TIMEOUT_SECONDS`, `AUTH_OTP_TTL_SECONDS`, `AUTH_OTP_RESEND_SECONDS`, `AUTH_OTP_MAX_ATTEMPTS` | Таймаут 5 с, срок OTP 300 с, пауза 60 с на номер, 5 попыток на код |
+| `AUTH_SEND_PHONE_LIMIT`, `AUTH_SEND_IP_LIMIT`, `AUTH_SEND_WINDOW_SECONDS` | 5 отправок на номер и 20 на IP за 3600 с |
+| `AUTH_VERIFY_PHONE_LIMIT`, `AUTH_VERIFY_IP_LIMIT`, `AUTH_VERIFY_WINDOW_SECONDS` | 10 проверок на номер и 60 на IP за 900 с |
+| `AUTH_ACCESS_TTL_SECONDS`, `AUTH_SESSION_TTL_SECONDS` | Access JWT 900 с, сессия 2592000 с с момента входа |
+| `AUTH_CHALLENGE_RETENTION_DAYS`, `AUTH_SESSION_RETENTION_DAYS`, `AUTH_RATE_LIMIT_RETENTION_DAYS` | 7 дней для закрытых или истёкших challenges, 30 дней после окончания сессии, 7 дней для завершённых окон |
+
+Все пути ниже начинаются с `/api/v1`. Для защищённых запросов отправляем
+`Authorization: Bearer <access_token>`.
+
+| Метод и путь | Тело и результат |
+| --- | --- |
+| `POST /auth/sms/challenges` | `{"phone":"+12025550131"}` → `201` с `challenge_id`, `expires_in`, `resend_after` |
+| `POST /auth/sms/challenges/{challenge_id}/resend` | Без тела → `201` с новым ID и новыми таймерами |
+| `POST /auth/sms/verify` | `{"challenge_id":"<uuid>","code":"012345"}` → `200` с парой токенов, `user` и `is_new_user` |
+| `POST /auth/refresh` | `{"refresh_token":"<token>"}` → `200` с новой парой |
+| `POST /auth/logout` | Bearer → `204`, текущая сессия отозвана |
+| `GET /users/me` | Bearer → `200` с `id`, `phone_e164`, `full_name`, `email` |
+| `PATCH /users/me` | Bearer и `full_name` или `email` → `200` с обновлённым профилем. `null` очищает поле |
+
+Пара содержит `access_token`, `refresh_token`, `token_type: "bearer"`
+и `expires_in` в секундах. После refresh сразу заменяем оба токена.
+Срок сессии отсчитывается от входа. Для защищённых серверных ручек используем
+`Depends(get_current_user)` из `app.modules.auth.dependencies`.
+
+Ошибки auth и профиля возвращают объект `error` с полями `code`,
+`message` и `details`. Коды API:
+
+- `401 UNAUTHORIZED` с `WWW-Authenticate: Bearer`.
+- `403 ACCOUNT_INACTIVE` после успешной проверки кода.
+- `409 INVALID_STATE` для challenge, который нельзя переиздать.
+- `422 VALIDATION_ERROR` для неверного формата или `422 INVALID_CODE` для недействительного кода.
+- `429 RATE_LIMITED` с `Retry-After` в секундах.
+- `503 SERVICE_UNAVAILABLE` при недоступности БД, доставки или настроек.
+
+Тесты получают OTP из экземпляра fake-адаптера внутри процесса pytest.
+Для проверки полного сценария используем отдельную БД `fixsnap_test` по
+инструкции выше и запускаем `python -m pytest -v -W error`. После обновления
+схемы проверяем `python -m alembic heads` и `python -m alembic check`.
+Внутренняя функция `cleanup_expired_auth_data()` в модуле
+`app.modules.auth.maintenance` удаляет устаревшие auth-записи. Для неё используем отдельную сессию БД.
+
+При подключении реального провайдера используем TLS. На обратном прокси
+ограничиваем размер тела запросов auth и частоту `POST /api/v1/auth/refresh`.
+Передачу клиентского IP разрешаем только с доверенных прокси. При прямом
+локальном запуске Uvicorn можно выключить разбор заголовков прокси флагом
+`--no-proxy-headers`. В логах используем ID запроса и маскированный номер.
+
 ## Что дальше
 
-- Реализовать SMS-вход, сессии, приглашения и JWT.
+- Подключить реального провайдера доставки OTP и реализовать приглашения.
 - Добавить API квартир, договоров и описи с проверкой прав.
 - Реализовать сохранение ревизий описи в транзакциях.
 - Подключить сервер к тестовому стенду.
-
-Бизнес-эндпоинты пока не открываем: серверные проверки прав ещё не готовы.
