@@ -122,3 +122,62 @@ def test_inventory_visibility_and_contract_scope(db_session: Session, contract_m
         require_contract_permission(
             db_session, contract.id, owner.id, ContractPermission.CANCEL_CONTRACT,
         )
+
+
+def test_authenticated_contract_role_end_to_end(
+    db_session: Session, contract_members, auth_settings,
+) -> None:
+    from typing import Annotated
+    from uuid import UUID
+
+    from fastapi import APIRouter, Depends
+    from fastapi.testclient import TestClient
+
+    from app.db.session import get_db
+    from app.main import create_app
+    from app.modules.auth.dependencies import get_configured_auth_settings, get_current_user
+    from app.modules.auth.security import refresh_session_id
+    from app.modules.auth.sessions import create_session, revoke_session
+
+    owner, tenant, outsider, contract, _ = contract_members
+    now = datetime.now(UTC)
+    owner_token, tenant_token, outsider_token = (
+        create_session(db_session, auth_settings, user.id, now=now)
+        for user in (owner, tenant, outsider)
+    )
+    db_session.commit()
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_configured_auth_settings] = lambda: auth_settings
+    router = APIRouter()
+
+    @router.get("/test-protected/{contract_id}")
+    def endpoint(
+        contract_id: UUID,
+        actor: Annotated[User, Depends(get_current_user)],
+        db: Annotated[Session, Depends(get_db)],
+    ) -> dict[str, ContractRole]:
+        participant = require_contract_role(db, contract_id, actor.id, ContractRole.OWNER)
+        return {"role": participant.role}
+
+    app.include_router(router)
+    path = f"/test-protected/{contract.id}"
+    with TestClient(app) as client:
+        assert client.get(path).status_code == 401
+        cases = (
+            (owner_token, 200, None),
+            (tenant_token, 403, "PERMISSION_DENIED"),
+            (outsider_token, 404, "NOT_FOUND"),
+        )
+        for token, status, code in cases:
+            response = client.get(path, headers={"Authorization": f"Bearer {token.access_token}"})
+            assert response.status_code == status
+            if code is None:
+                assert response.json() == {"role": "OWNER"}
+            else:
+                assert response.json()["error"]["code"] == code
+        invalid = client.get(path, headers={"Authorization": "Bearer invalid"})
+        assert invalid.status_code == 401
+        revoke_session(db_session, refresh_session_id(owner_token.refresh_token), owner.id)
+        revoked = client.get(path, headers={"Authorization": f"Bearer {owner_token.access_token}"})
+        assert revoked.status_code == 401

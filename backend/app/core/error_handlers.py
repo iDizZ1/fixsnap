@@ -2,9 +2,12 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 from starlette.exceptions import HTTPException
 
 from app.core.exceptions import AppError
+from app.modules.auth.errors import AuthError
+from app.modules.auth.http import _error_response as auth_error_response
 
 _HTTP_ERRORS: dict[int, tuple[str, str]] = {
     400: ("BAD_REQUEST", "Некорректный запрос"),
@@ -68,6 +71,18 @@ async def handle_http_error(request: Request, exc: HTTPException) -> JSONRespons
     return error_response(exc.status_code, code, message, headers=exc.headers)
 
 
+async def handle_auth_error(request: Request, exc: AuthError) -> JSONResponse:
+    # AuthRoute уже использует этот формат. Переиспользуем его без копирования кодов.
+    return auth_error_response(exc)
+
+
+async def handle_database_unavailable(
+    request: Request, exc: InterfaceError | OperationalError | TimeoutError,
+) -> JSONResponse:
+    # На обычных роутерах сохраняем поведение AuthRoute при сбоях подключения.
+    return auth_error_response(AuthError("SERVICE_UNAVAILABLE"))
+
+
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     # Не раскрываем SQL, traceback и внутренние сообщения исключений клиенту.
     return error_response(500, "INTERNAL_ERROR", "Внутренняя ошибка сервера")
@@ -78,4 +93,7 @@ def register_error_handlers(application: FastAPI) -> None:
     application.add_exception_handler(AppError, handle_app_error)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(HTTPException, handle_http_error)
+    application.add_exception_handler(AuthError, handle_auth_error)
+    for error_type in (InterfaceError, OperationalError, TimeoutError):
+        application.add_exception_handler(error_type, handle_database_unavailable)
     application.add_exception_handler(Exception, handle_unexpected_error)
