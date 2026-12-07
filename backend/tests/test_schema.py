@@ -1,17 +1,16 @@
 from io import StringIO
 
+from alembic.config import Config
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import configure_mappers
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from alembic import command
-from alembic.config import Config
 from app.core.config import BACKEND_DIR, get_settings
 from app.db import models  # noqa: F401 - регистрация моделей
 from app.db.base import Base
 from app.modules.contracts.enums import ContractRole
 from app.modules.inventory.enums import ItemCondition
-
 
 EXPECTED_TABLES = {
     "users", "properties", "contracts", "contract_participants",
