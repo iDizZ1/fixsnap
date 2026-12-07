@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.integrations.otp.fake import FakeOtpProvider
 from app.main import create_app
-from app.modules.auth.config import AuthSettings, get_auth_settings
+from app.modules.auth.config import get_auth_settings
 from app.modules.auth.dependencies import get_configured_auth_settings
 from app.modules.auth.enums import DeliveryChannel
 from app.modules.auth.errors import AuthError
@@ -112,9 +112,12 @@ def test_existing_account_preserves_profile(auth_client, db_session, inactive) -
         f"{AUTH}/sms/verify", json={"challenge_id": challenge_id, "code": fake.last_code},
     )
     if inactive:
-        assert response.status_code == 403 and response.json()["error"]["code"] == "ACCOUNT_INACTIVE"
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "ACCOUNT_INACTIVE"
         assert db_session.get(AuthChallenge, UUID(challenge_id)).consumed_at
-        assert db_session.scalar(select(AuthSession.id).where(AuthSession.user_id == user.id)) is None
+        assert db_session.scalar(
+            select(AuthSession.id).where(AuthSession.user_id == user.id),
+        ) is None
         assert user.deactivated_at == before
     else:
         assert response.status_code == 200
@@ -145,9 +148,8 @@ def test_resend_http_replaces_challenge(auth_client, db_session) -> None:
 
 def test_unknown_ids_consume_verify_ip_quota(auth_client, auth_settings) -> None:
     client, _ = auth_client
-    client.app.dependency_overrides[get_configured_auth_settings] = lambda: auth_settings.model_copy(
-        update={"verify_ip_limit": 1},
-    )
+    settings = auth_settings.model_copy(update={"verify_ip_limit": 1})
+    client.app.dependency_overrides[get_configured_auth_settings] = lambda: settings
     path = f"{AUTH}/sms/verify"
     body = {"challenge_id": str(uuid4()), "code": "012345"}
     assert client.post(path, json=body).status_code == 422
@@ -180,15 +182,18 @@ def test_production_startup_rejects_fake(monkeypatch, auth_settings) -> None:
     monkeypatch.setenv("AUTH_ENV", "production")
     monkeypatch.setenv("AUTH_OTP_PROVIDER", "fake")
     for field in ("jwt_secret", "otp_hmac_secret", "rate_limit_secret"):
-        monkeypatch.setenv(f"AUTH_{field.upper()}", getattr(auth_settings, field).get_secret_value())
+        secret = getattr(auth_settings, field).get_secret_value()
+        monkeypatch.setenv(f"AUTH_{field.upper()}", secret)
     with pytest.raises(RuntimeError, match="Некорректная конфигурация"), TestClient(create_app()):
         pytest.fail("Запуск с тестовым провайдером в production должен быть запрещён")
 
 
-def test_concurrent_verify_consumes_code_once(postgres_engine: Engine, auth_settings) -> None:
+def test_concurrent_verify_consumes_code_once(
+    concurrent_auth_engine: Engine, auth_settings,
+) -> None:
     phone = "+12025550132"
     fake = FakeOtpProvider()
-    with Session(postgres_engine) as db:
+    with Session(concurrent_auth_engine) as db:
         issued = request_login_code(
             db, auth_settings, fake,
             phone=phone, channel=DeliveryChannel.SMS, client_ip="198.51.100.31",
@@ -196,7 +201,7 @@ def test_concurrent_verify_consumes_code_once(postgres_engine: Engine, auth_sett
     barrier = Barrier(2)
 
     def verify(client_ip: str) -> bool:
-        with Session(postgres_engine) as db:
+        with Session(concurrent_auth_engine) as db:
             barrier.wait(timeout=5)
             try:
                 verify_login_code(
@@ -210,7 +215,27 @@ def test_concurrent_verify_consumes_code_once(postgres_engine: Engine, auth_sett
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(verify, ["198.51.100.31", "198.51.100.32"])) == [False, True]
-    with Session(postgres_engine) as db:
+    with Session(concurrent_auth_engine) as db:
         assert db.scalar(
-            select(func.count()).select_from(AuthSession).join(User).where(User.phone_e164 == phone),
+            select(func.count()).select_from(AuthSession).join(User)
+            .where(User.phone_e164 == phone),
         ) == 1
+
+
+def test_resend_does_not_reset_verify_phone_limit(auth_client, db_session, auth_settings) -> None:
+    client, fake = auth_client
+    settings = auth_settings.model_copy(update={"verify_phone_limit": 1})
+    client.app.dependency_overrides[get_configured_auth_settings] = lambda: settings
+    original = issue(client)
+    wrong = "000000" if fake.last_code != "000000" else "000001"
+    path = f"{AUTH}/sms/verify"
+    assert client.post(path, json={"challenge_id": original, "code": wrong}).status_code == 422
+    challenge = db_session.get(AuthChallenge, UUID(original))
+    challenge.created_at -= timedelta(minutes=2)
+    db_session.commit()
+    resend = client.post(f"{AUTH}/sms/challenges/{original}/resend")
+    assert resend.status_code == 201
+    result = client.post(
+        path, json={"challenge_id": resend.json()["challenge_id"], "code": fake.last_code},
+    )
+    assert result.status_code == 429 and result.json()["error"]["code"] == "RATE_LIMITED"

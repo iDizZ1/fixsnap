@@ -47,7 +47,9 @@ def upgrade() -> None:
             "octet_length(code_hmac) = 32", name=op.f("ck_auth_challenges_code_hmac_length"),
         ),
         sa.CheckConstraint("expires_at > created_at", name=op.f("ck_auth_challenges_valid_expiry")),
-        sa.CheckConstraint("max_attempts > 0", name=op.f("ck_auth_challenges_positive_max_attempts")),
+        sa.CheckConstraint(
+            "max_attempts > 0", name=op.f("ck_auth_challenges_positive_max_attempts"),
+        ),
         sa.CheckConstraint(
             "attempts_used BETWEEN 0 AND max_attempts",
             name=op.f("ck_auth_challenges_valid_attempts"),
@@ -92,7 +94,9 @@ def upgrade() -> None:
             name=op.f("ck_auth_sessions_refresh_hash_length"),
         ),
         sa.CheckConstraint("expires_at > created_at", name=op.f("ck_auth_sessions_valid_expiry")),
-        sa.CheckConstraint("last_used_at >= created_at", name=op.f("ck_auth_sessions_valid_last_use")),
+        sa.CheckConstraint(
+            "last_used_at >= created_at", name=op.f("ck_auth_sessions_valid_last_use"),
+        ),
     )
     op.create_index("ix_auth_sessions_user_id", "auth_sessions", ["user_id"])
     op.create_index("ix_auth_sessions_expires_at", "auth_sessions", ["expires_at"])

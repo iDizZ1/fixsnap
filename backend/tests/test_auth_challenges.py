@@ -23,7 +23,11 @@ SMS = {"channel": DeliveryChannel.SMS, "client_ip": "198.51.100.1"}
 PHONE = "+12025550111"
 
 
-def test_resend_replaces_challenge_and_keeps_limits(db_session, auth_settings) -> None:
+def test_resend_replaces_challenge_and_keeps_limits(
+    db_session, auth_settings, monkeypatch,
+) -> None:
+    codes = iter(["001234", "001234", "005678"])
+    monkeypatch.setattr("app.modules.auth.service.generate_otp", lambda: next(codes))
     fake = FakeOtpProvider()
     first = request_login_code(db_session, auth_settings, fake, phone=PHONE, **SMS)
     assert db_session.scalar(select(User.id).where(User.phone_e164 == PHONE)) is None
@@ -40,11 +44,13 @@ def test_resend_replaces_challenge_and_keeps_limits(db_session, auth_settings) -
         db_session, auth_settings, fake, challenge_id=first.challenge_id, **SMS,
     )
     assert second.challenge_id != first.challenge_id
+    assert fake.last_code == "005678"
     assert challenge.invalidated_at is not None
     with pytest.raises(AuthError, match="INVALID_STATE"):
         resend_login_code(db_session, auth_settings, fake, challenge_id=first.challenge_id, **SMS)
     assert db_session.scalar(
-        select(AuthRateLimit.requests_count).where(AuthRateLimit.scope == RateLimitScope.SEND_PHONE),
+        select(func.sum(AuthRateLimit.requests_count))
+        .where(AuthRateLimit.scope == RateLimitScope.SEND_PHONE),
     ) == 4
 
 
@@ -101,13 +107,13 @@ def test_send_phone_and_ip_limits(db_session, auth_settings) -> None:
 
 
 def test_concurrent_issuance_reserves_one_challenge(
-    postgres_engine: Engine, auth_settings: AuthSettings,
+    concurrent_auth_engine: Engine, auth_settings: AuthSettings,
 ) -> None:
     phone = "+12025550113"
     start = Barrier(2)
 
     def request(client_ip: str) -> str | None:
-        with Session(postgres_engine) as db:
+        with Session(concurrent_auth_engine) as db:
             fake = FakeOtpProvider()
             start.wait(timeout=5)
             try:
@@ -124,13 +130,13 @@ def test_concurrent_issuance_reserves_one_challenge(
     assert sum(code is not None for code in results) == 1
 
 
-def test_rate_counter_is_atomic(postgres_engine: Engine) -> None:
+def test_rate_counter_is_atomic(concurrent_auth_engine: Engine) -> None:
     start = Barrier(2)
     now = datetime.now(UTC)
     subject = str(uuid4())
 
     def consume(_: int) -> bool:
-        with Session(postgres_engine) as db:
+        with Session(concurrent_auth_engine) as db:
             start.wait(timeout=5)
             try:
                 consume_rate_limit(

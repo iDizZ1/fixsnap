@@ -1,8 +1,10 @@
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine, make_url
@@ -12,7 +14,6 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from alembic import command
-from alembic.config import Config
 from app.core.config import BACKEND_DIR
 from app.db import models  # noqa: F401 - регистрация моделей
 from app.db.base import Base
@@ -34,6 +35,19 @@ def auth_settings() -> AuthSettings:
 
 @pytest.fixture(scope="session")
 def postgres_engine() -> Iterator[Engine]:
+    with _isolated_postgres_engine() as engine:
+        yield engine
+
+
+@pytest.fixture
+def concurrent_auth_engine() -> Iterator[Engine]:
+    """Изолирует тесты, которые фиксируют данные через несколько соединений."""
+    with _isolated_postgres_engine() as engine:
+        yield engine
+
+
+@contextmanager
+def _isolated_postgres_engine() -> Iterator[Engine]:
     """Поднимаем схему тестов в отдельной БД, не меняя базу разработки."""
     raw_url = os.getenv("TEST_DATABASE_URL")
     if not raw_url:

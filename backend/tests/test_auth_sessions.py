@@ -66,9 +66,9 @@ def test_refresh_rejects_unavailable_session(db_session, auth_settings, inactive
 
 
 def test_concurrent_refresh_has_one_winner(
-    postgres_engine: Engine, auth_settings: AuthSettings,
+    concurrent_auth_engine: Engine, auth_settings: AuthSettings,
 ) -> None:
-    with Session(postgres_engine) as db:
+    with Session(concurrent_auth_engine) as db:
         user = _user(db, "+12025550123")
         original = create_session(db, auth_settings, user.id, now=datetime.now(UTC))
         db.commit()
@@ -76,7 +76,7 @@ def test_concurrent_refresh_has_one_winner(
     barrier = Barrier(2)
 
     def refresh(_: int) -> bool:
-        with Session(postgres_engine) as db:
+        with Session(concurrent_auth_engine) as db:
             barrier.wait(timeout=5)
             try:
                 refresh_session(db, auth_settings, original.refresh_token)

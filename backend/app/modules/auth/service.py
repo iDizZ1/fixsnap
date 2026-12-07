@@ -110,7 +110,13 @@ def _issue_login_code(
                 previous.invalidated_at = now
                 db.flush()
 
+        otp_key = settings.otp_hmac_secret.get_secret_value().encode()
         challenge_id, code = uuid4(), generate_otp()
+        while previous is not None and hmac.compare_digest(
+            previous.code_hmac,
+            make_code_hmac(otp_key, previous.id, phone, purpose, previous.channel, code),
+        ):
+            code = generate_otp()
         expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
         db.add(AuthChallenge(
             id=challenge_id,
@@ -119,8 +125,7 @@ def _issue_login_code(
             channel=channel,
             provider=provider.name,
             code_hmac=make_code_hmac(
-                settings.otp_hmac_secret.get_secret_value().encode(),
-                challenge_id, phone, purpose, channel, code,
+                otp_key, challenge_id, phone, purpose, channel, code,
             ),
             created_at=now,
             expires_at=expires_at,
@@ -209,7 +214,9 @@ def verify_login_code(
             window_seconds=settings.verify_window_seconds, now=now,
         )
 
-        challenge = db.get(AuthChallenge, challenge_id, with_for_update=True, populate_existing=True)
+        challenge = db.get(
+            AuthChallenge, challenge_id, with_for_update=True, populate_existing=True,
+        )
         now = datetime.now(UTC)
         if (
             challenge is None

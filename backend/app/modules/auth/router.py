@@ -9,7 +9,11 @@ from app.db.session import get_db
 from app.integrations.otp.base import OtpProvider
 from app.integrations.otp.fake import FakeOtpProvider
 from app.modules.auth.config import AuthSettings
-from app.modules.auth.dependencies import AuthContext, get_auth_context, get_configured_auth_settings
+from app.modules.auth.dependencies import (
+    AuthContext,
+    get_auth_context,
+    get_configured_auth_settings,
+)
 from app.modules.auth.enums import DeliveryChannel
 from app.modules.auth.http import AuthRoute
 from app.modules.auth.schemas import (

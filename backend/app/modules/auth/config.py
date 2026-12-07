@@ -39,6 +39,9 @@ class AuthSettings(AuthEnvironment):
     verify_window_seconds: PositiveInt = 900
     access_ttl_seconds: PositiveInt = 900
     session_ttl_seconds: PositiveInt = 2592000
+    challenge_retention_days: PositiveInt = 7
+    session_retention_days: PositiveInt = 30
+    rate_limit_retention_days: PositiveInt = 7
 
     @model_validator(mode="after")
     def validate_auth_settings(self) -> "AuthSettings":

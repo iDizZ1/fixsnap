@@ -82,8 +82,9 @@ def test_rejects_invalid_jwt_claims(auth_settings: AuthSettings, change: dict) -
 
 
 def test_rejects_bad_jwt_signature(auth_settings: AuthSettings) -> None:
+    now = datetime.now(UTC)
     token, _ = create_access_token(
-        auth_settings, uuid4(), uuid4(), datetime.now(UTC) + timedelta(minutes=3), datetime.now(UTC),
+        auth_settings, uuid4(), uuid4(), now + timedelta(minutes=3), now,
     )
     claims = jwt.decode(token, options={"verify_signature": False})
     other = jwt.encode(claims, "x" * 32, algorithm="HS256")
