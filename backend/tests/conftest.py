@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
@@ -15,7 +16,12 @@ from alembic.config import Config
 from app.core.config import BACKEND_DIR
 from app.db import models  # noqa: F401 - регистрация моделей
 from app.db.base import Base
+from app.db.session import get_db
+from app.integrations.otp.fake import FakeOtpProvider
+from app.main import create_app
 from app.modules.auth.config import AuthSettings
+from app.modules.auth.dependencies import get_configured_auth_settings
+from app.modules.auth.router import get_otp_provider
 
 
 @pytest.fixture
@@ -90,3 +96,14 @@ def db_session(postgres_engine: Engine) -> Iterator[Session]:
         finally:
             if transaction.is_active:
                 transaction.rollback()
+
+
+@pytest.fixture
+def auth_client(db_session, auth_settings):
+    app = create_app()
+    fake = FakeOtpProvider()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_configured_auth_settings] = lambda: auth_settings
+    app.dependency_overrides[get_otp_provider] = lambda: fake
+    with TestClient(app) as client:
+        yield client, fake

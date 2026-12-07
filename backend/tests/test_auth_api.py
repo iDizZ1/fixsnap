@@ -9,7 +9,6 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
 from app.integrations.otp.fake import FakeOtpProvider
 from app.main import create_app
 from app.modules.auth.config import AuthSettings, get_auth_settings
@@ -17,23 +16,11 @@ from app.modules.auth.dependencies import get_configured_auth_settings
 from app.modules.auth.enums import DeliveryChannel
 from app.modules.auth.errors import AuthError
 from app.modules.auth.models import AuthChallenge, AuthSession
-from app.modules.auth.router import get_otp_provider
 from app.modules.auth.service import request_login_code, verify_login_code
 from app.modules.users.models import User
 
 AUTH = "/api/v1/auth"
 PHONE = "+12025550131"
-
-
-@pytest.fixture
-def auth_client(db_session, auth_settings):
-    app = create_app()
-    fake = FakeOtpProvider()
-    app.dependency_overrides[get_db] = lambda: db_session
-    app.dependency_overrides[get_configured_auth_settings] = lambda: auth_settings
-    app.dependency_overrides[get_otp_provider] = lambda: fake
-    with TestClient(app) as client:
-        yield client, fake
 
 
 def issue(client: TestClient, phone: str = PHONE) -> str:
