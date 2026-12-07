@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from pydantic import ValidationError
 
 from app.api.router import api_router
+from app.core.error_handlers import register_error_handlers
 from app.db import models  # noqa: F401 - регистрация связей ORM
 from app.modules.auth.config import AuthEnvironment, AuthSettings
 
@@ -21,6 +22,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     application = FastAPI(title="FixSnap API", version="0.1.0", lifespan=lifespan)
+    register_error_handlers(application)
     application.include_router(api_router, prefix="/api/v1")
     return application
 
