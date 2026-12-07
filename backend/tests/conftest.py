@@ -1,0 +1,83 @@
+import os
+from collections.abc import Iterator
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import ArgumentError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from alembic import command
+from alembic.config import Config
+from app.core.config import BACKEND_DIR
+from app.db import models  # noqa: F401 - регистрация моделей
+from app.db.base import Base
+
+
+@pytest.fixture(scope="session")
+def postgres_engine() -> Iterator[Engine]:
+    """Поднимаем схему тестов в отдельной БД, не меняя базу разработки."""
+    raw_url = os.getenv("TEST_DATABASE_URL")
+    if not raw_url:
+        pytest.skip("Укажите TEST_DATABASE_URL для тестов PostgreSQL")
+    try:
+        url = make_url(raw_url)
+    except ArgumentError:
+        pytest.fail("Некорректный TEST_DATABASE_URL", pytrace=False)
+    if url.drivername != "postgresql+psycopg" or url.database != "fixsnap_test":
+        pytest.fail("Для тестов нужна отдельная БД fixsnap_test и psycopg", pytrace=False)
+
+    schema = f"fixsnap_test_{uuid4().hex}"
+    admin = create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": 5})
+    engine = None
+    created = False
+    try:
+        with admin.begin() as connection:
+            if connection.scalar(text("SELECT current_database()")) != "fixsnap_test":
+                pytest.fail("Подключение ведёт не к тестовой БД", pytrace=False)
+            connection.execute(CreateSchema(schema))
+        created = True
+        engine = create_engine(
+            url,
+            poolclass=NullPool,
+            connect_args={"connect_timeout": 5, "options": f"-csearch_path={schema}"},
+        )
+        # Проверяем настоящую миграцию в обе стороны, затем снова создаём таблицы.
+        with engine.begin() as connection:
+            assert connection.scalar(text("SELECT current_schema()")) == schema
+            config = Config(str(BACKEND_DIR / "alembic.ini"))
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+            assert set(inspect(connection).get_table_names()) == (
+                set(Base.metadata.tables) | {"alembic_version"}
+            )
+            command.check(config)
+            command.downgrade(config, "base")
+            assert set(inspect(connection).get_table_names()) <= {"alembic_version"}
+            command.upgrade(config, "head")
+        yield engine
+    finally:
+        if engine is not None:
+            engine.dispose()
+        try:
+            if created:
+                with admin.begin() as connection:
+                    connection.execute(DropSchema(schema, cascade=True))
+        finally:
+            admin.dispose()
+
+
+@pytest.fixture
+def db_session(postgres_engine: Engine) -> Iterator[Session]:
+    """Откатываем данные после каждого теста, даже если он завершился ошибкой."""
+    with postgres_engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+                yield session
+        finally:
+            if transaction.is_active:
+                transaction.rollback()
