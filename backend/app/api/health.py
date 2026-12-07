@@ -1,11 +1,12 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ServiceUnavailableError
 from app.db.session import get_db
 
 logger = logging.getLogger(__name__)
@@ -25,8 +26,5 @@ def ready(db: Annotated[Session, Depends(get_db)]) -> dict[str, str]:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:
         logger.warning("Не удалось проверить доступность базы данных")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="База данных недоступна",
-        ) from None
+        raise ServiceUnavailableError("База данных недоступна") from None
     return {"status": "ok", "database": "ok"}

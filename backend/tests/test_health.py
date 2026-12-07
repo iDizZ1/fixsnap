@@ -34,4 +34,10 @@ def test_readiness_with_unavailable_database() -> None:
     with TestClient(app) as client:
         response = client.get("/api/v1/ready")
     assert response.status_code == 503
-    assert response.json() == {"detail": "База данных недоступна"}
+    assert response.json() == {
+        "error": {
+            "code": "SERVICE_UNAVAILABLE",
+            "message": "База данных недоступна",
+            "details": {},
+        }
+    }
