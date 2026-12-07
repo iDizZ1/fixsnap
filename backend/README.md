@@ -214,6 +214,40 @@ docker compose --profile test stop db-test
 
 Данные тестового контейнера временные. Обычная БД `db` продолжает работать.
 
+## CI серверной части
+
+Workflow `.github/workflows/python-ci.yml` запускается для PR в `master`,
+push в `master` и `ci/python-server`, а также вручную через Actions.
+Проверки Android не меняются. CI использует Python 3.12 и отдельный
+временный PostgreSQL 16 (`fixsnap_test`); секреты рабочей БД не нужны.
+
+Проверяются зависимости, Ruff, синтаксис, миграции Alembic в обе стороны,
+все тесты и покрытие строк и ветвей приложения. Пропущенные тесты в CI
+считаются ошибкой. Отчёты JUnit, XML и HTML
+доступны в артефакте `backend-test-reports` в GitHub Actions (14 дней).
+Минимальный порог покрытия пока не установлен.
+
+Локально, из `backend`, после запуска `db-test` и настройки `TEST_DATABASE_URL`:
+
+```bash
+python -m pip install -e ".[dev]"
+python -m ruff check .
+python -m pytest -v -W error --strict-markers --require-postgres --cov=app --cov-branch --cov-report=term-missing --cov-report=html
+```
+
+Флаг `--require-postgres` завершает запуск ошибкой, если адрес тестовой БД
+не задан. Без него локальные интеграционные тесты по-прежнему пропускаются
+при отсутствии переменной. Маркер `postgres` автоматически добавляется к
+тестам, использующим PostgreSQL через существующие фикстуры.
+
+```bash
+python -m pytest -m "not postgres" -q -W error
+python -m pytest -m postgres --require-postgres -v -W error
+```
+
+Не используйте рабочую БД для CI или тестов. Обязательность проверки
+`Backend checks` перед слиянием PR настраивается отдельно в правилах `master`.
+
 ## Демо
 
 В локальной БД `fixsnap` после `alembic upgrade head`:

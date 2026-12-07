@@ -25,6 +25,28 @@ from app.modules.auth.dependencies import get_configured_auth_settings
 from app.modules.auth.router import get_otp_provider
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--require-postgres",
+        action="store_true",
+        help="Требовать TEST_DATABASE_URL вместо пропуска тестов PostgreSQL",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("--require-postgres") and not os.getenv("TEST_DATABASE_URL"):
+        raise pytest.UsageError("Для --require-postgres необходимо указать TEST_DATABASE_URL")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # Учитываем и транзитивные зависимости фикстур, например auth_client -> db_session.
+    for item in items:
+        if isinstance(item, pytest.Function) and {
+            "postgres_engine", "concurrent_auth_engine",
+        }.intersection(item.fixturenames):
+            item.add_marker(pytest.mark.postgres)
+
+
 @pytest.fixture
 def auth_settings() -> AuthSettings:
     return AuthSettings(
