@@ -1,13 +1,16 @@
 """Проверки доступа к конкретному договору, без управления транзакциями."""
 
+from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError, PermissionDeniedError
-from app.modules.contracts.enums import ContractRole
-from app.modules.contracts.models import ContractParticipant
+from app.core.exceptions import InvalidStateError, NotFoundError, PermissionDeniedError
+from app.modules.contracts.enums import ContractRole, ContractStatus
+from app.modules.contracts.models import Contract, ContractParticipant
+from app.modules.inventory.enums import InventoryStatus
+from app.modules.inventory.models import Inventory
 from app.modules.users.models import User
 
 
@@ -52,3 +55,114 @@ def require_contract_role(
     if participant.role != role:
         raise PermissionDeniedError()
     return participant
+
+
+class ContractPermission(StrEnum):
+    READ_CONTRACT = "READ_CONTRACT"
+    READ_PARTICIPANTS = "READ_PARTICIPANTS"
+    UPDATE_CONTRACT_TERMS = "UPDATE_CONTRACT_TERMS"
+    CANCEL_CONTRACT = "CANCEL_CONTRACT"
+    READ_INVENTORY = "READ_INVENTORY"
+    EDIT_INVENTORY = "EDIT_INVENTORY"
+    CREATE_INVITATION = "CREATE_INVITATION"
+    LIST_INVITATIONS = "LIST_INVITATIONS"
+    REVOKE_INVITATION = "REVOKE_INVITATION"
+    REISSUE_INVITATION = "REISSUE_INVITATION"
+
+
+_MEMBER_ROLES = frozenset({ContractRole.OWNER, ContractRole.TENANT})
+_OWNER_ONLY = frozenset({ContractRole.OWNER})
+_ROLES = {
+    ContractPermission.READ_CONTRACT: _MEMBER_ROLES,
+    ContractPermission.READ_PARTICIPANTS: _MEMBER_ROLES,
+    ContractPermission.UPDATE_CONTRACT_TERMS: _OWNER_ONLY,
+    ContractPermission.CANCEL_CONTRACT: _OWNER_ONLY,
+    ContractPermission.READ_INVENTORY: _MEMBER_ROLES,
+    ContractPermission.EDIT_INVENTORY: _OWNER_ONLY,
+    ContractPermission.CREATE_INVITATION: _OWNER_ONLY,
+    ContractPermission.LIST_INVITATIONS: _OWNER_ONLY,
+    ContractPermission.REVOKE_INVITATION: _OWNER_ONLY,
+    ContractPermission.REISSUE_INVITATION: _OWNER_ONLY,
+}
+_DRAFT_ONLY = frozenset({
+    ContractPermission.UPDATE_CONTRACT_TERMS,
+    ContractPermission.CANCEL_CONTRACT,
+    ContractPermission.EDIT_INVENTORY,
+    ContractPermission.CREATE_INVITATION,
+    ContractPermission.REISSUE_INVITATION,
+})
+_INVENTORY_ACTIONS = frozenset({
+    ContractPermission.READ_INVENTORY, ContractPermission.EDIT_INVENTORY,
+})
+
+
+def _get_access_context(
+    db: Session, contract_id: UUID, actor_id: UUID,
+) -> tuple[ContractParticipant, ContractStatus, InventoryStatus | None]:
+    # Получаем роль и актуальные статусы одним запросом. Отсутствие описи допустимо.
+    statement = (
+        _member_query(contract_id, actor_id)
+        .add_columns(Contract.lifecycle_status, Inventory.status)
+        .join(Contract, Contract.id == ContractParticipant.contract_id)
+        .outerjoin(Inventory, Inventory.contract_id == Contract.id)
+    )
+    row = db.execute(statement).one_or_none()
+    if row is None:
+        raise NotFoundError("Договор не найден")
+    participant, contract_status, inventory_status = row
+    return participant, contract_status, inventory_status
+
+
+def _check_permission(
+    role: ContractRole,
+    contract_status: ContractStatus,
+    inventory_status: InventoryStatus | None,
+    permission: ContractPermission,
+) -> None:
+    if role not in _ROLES.get(permission, frozenset()):
+        raise PermissionDeniedError()
+    if permission in _DRAFT_ONLY and contract_status != ContractStatus.DRAFT:
+        raise InvalidStateError("Действие доступно только для черновика договора")
+    if permission in _INVENTORY_ACTIONS:
+        if inventory_status is None:
+            raise NotFoundError("Опись не найдена")
+        if permission == ContractPermission.EDIT_INVENTORY:
+            if inventory_status != InventoryStatus.DRAFT:
+                raise InvalidStateError("Опись недоступна для редактирования")
+        elif role == ContractRole.TENANT and inventory_status == InventoryStatus.DRAFT:
+            raise PermissionDeniedError("Опись ещё не отправлена на проверку")
+
+
+def require_contract_permission(
+    db: Session, contract_id: UUID, actor_id: UUID, permission: ContractPermission,
+) -> ContractParticipant:
+    """Проверяет роль и состояние; не заменяет проверки бизнес-инвариантов.
+
+    Перед изменением данных сервис блокирует договор и нужные дочерние записи,
+    затем повторяет проверку в той же транзакции. Здесь не фиксируем транзакцию.
+    """
+    participant, contract_status, inventory_status = _get_access_context(db, contract_id, actor_id)
+    _check_permission(participant.role, contract_status, inventory_status, permission)
+    return participant
+
+
+def get_allowed_actions(
+    db: Session, contract_id: UUID, actor_id: UUID,
+) -> tuple[ContractPermission, ...]:
+    """Список разрешений по роли и состоянию, а не гарантия успеха операции."""
+    participant, contract_status, inventory_status = _get_access_context(db, contract_id, actor_id)
+    allowed = []
+    for permission in ContractPermission:
+        try:
+            _check_permission(participant.role, contract_status, inventory_status, permission)
+        except (NotFoundError, PermissionDeniedError, InvalidStateError):
+            continue
+        allowed.append(permission)
+    return tuple(allowed)
+
+
+def require_inventory_editable(
+    db: Session, contract_id: UUID, actor_id: UUID,
+) -> ContractParticipant:
+    """Разрешает изменение исходной описи только OWNER в двух черновиках."""
+    return require_contract_permission(db, contract_id, actor_id, ContractPermission.EDIT_INVENTORY)
