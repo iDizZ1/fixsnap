@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
@@ -14,6 +15,9 @@ from app.modules.auth.errors import AuthError
 from app.modules.auth.models import AuthChallenge
 from app.modules.auth.rate_limits import consume_rate_limit
 from app.modules.auth.security import generate_otp, make_code_hmac, normalize_phone
+from app.modules.auth.sessions import TokenPair, create_session
+from app.modules.users.models import User
+from app.modules.users.service import get_or_create_verified_user
 
 
 @dataclass(frozen=True)
@@ -171,3 +175,73 @@ def _finish_delivery(db: Session, challenge_id: UUID, result: DeliveryResult) ->
     db.commit()
     if result.outcome != DeliveryOutcome.ACCEPTED:
         raise AuthError("SERVICE_UNAVAILABLE")
+
+
+@dataclass(frozen=True)
+class VerifiedLogin:
+    tokens: TokenPair
+    user: User
+    is_new_user: bool
+
+
+def verify_login_code(
+    db: Session,
+    settings: AuthSettings,
+    *,
+    challenge_id: UUID,
+    code: str,
+    channel: DeliveryChannel,
+    client_ip: str,
+) -> VerifiedLogin:
+    secret = settings.rate_limit_secret.get_secret_value().encode()
+    now = datetime.now(UTC)
+    try:
+        consume_rate_limit(
+            db, scope=RateLimitScope.VERIFY_IP, subject=client_ip, secret=secret,
+            limit=settings.verify_ip_limit, window_seconds=settings.verify_window_seconds, now=now,
+        )
+        phone = db.scalar(select(AuthChallenge.phone_e164).where(AuthChallenge.id == challenge_id))
+        if phone is None:
+            raise AuthError("INVALID_CODE")
+        consume_rate_limit(
+            db, scope=RateLimitScope.VERIFY_PHONE, subject=phone, secret=secret,
+            limit=settings.verify_phone_limit,
+            window_seconds=settings.verify_window_seconds, now=now,
+        )
+
+        challenge = db.get(AuthChallenge, challenge_id, with_for_update=True, populate_existing=True)
+        now = datetime.now(UTC)
+        if (
+            challenge is None
+            or challenge.purpose != ChallengePurpose.LOGIN
+            or challenge.channel != channel
+            or challenge.delivery_status != DeliveryStatus.SENT
+            or challenge.expires_at <= now
+            or challenge.consumed_at is not None
+            or challenge.invalidated_at is not None
+            or challenge.attempts_used >= challenge.max_attempts
+        ):
+            raise AuthError("INVALID_CODE")
+
+        expected = make_code_hmac(
+            settings.otp_hmac_secret.get_secret_value().encode(),
+            challenge.id, challenge.phone_e164, challenge.purpose, challenge.channel, code,
+        )
+        if not hmac.compare_digest(challenge.code_hmac, expected):
+            challenge.attempts_used += 1
+            if challenge.attempts_used == challenge.max_attempts:
+                challenge.invalidated_at = now
+            raise AuthError("INVALID_CODE")
+    except AuthError:
+        # Проверки и попытки сохраняются при отказе во входе.
+        db.commit()
+        raise
+
+    user, is_new_user = get_or_create_verified_user(db, challenge.phone_e164, now)
+    challenge.consumed_at = now
+    if user.deactivated_at is not None:
+        db.commit()
+        raise AuthError("ACCOUNT_INACTIVE")
+    tokens = create_session(db, settings, user.id, now=now)
+    db.commit()
+    return VerifiedLogin(tokens, user, is_new_user)
