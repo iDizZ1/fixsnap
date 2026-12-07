@@ -16,6 +16,7 @@ from app.core.exceptions import (
 from app.modules.auth.security import normalize_phone
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract, ContractParticipant
+from app.modules.contracts.permissions import require_contract_role
 from app.modules.invitations import repository
 from app.modules.invitations.config import InvitationSettings
 from app.modules.invitations.enums import InvitationRateScope as Scope
@@ -28,7 +29,6 @@ from app.modules.invitations.exceptions import (
     TenantAlreadyExistsError,
 )
 from app.modules.invitations.models import ContractInvitation
-from app.modules.invitations.permissions import require_contract_owner
 from app.modules.invitations.rate_limits import consume_rate_limits
 from app.modules.invitations.schemas import (
     InvitationAccepted,
@@ -151,7 +151,7 @@ def issue_invitation(
         if normalized_phone == actor.phone_e164:
             raise BusinessValidationError("Укажите телефон арендатора")
     # Чужие запросы не должны расходовать лимит выдачи по договору.
-    require_contract_owner(db, contract_id, actor_id)
+    require_contract_role(db, contract_id, actor_id, ContractRole.OWNER)
     consume_rate_limits(
         db, settings,
         (
@@ -163,7 +163,7 @@ def issue_invitation(
     try:
         with _write(db):
             contract = repository.lock_contract(db, contract_id)
-            require_contract_owner(db, contract.id, actor_id)
+            require_contract_role(db, contract.id, actor_id, ContractRole.OWNER)
             _require_open_contract(db, contract, None)
             old = (
                 repository.get_invitation(db, contract.id, previous_id, lock=True)
@@ -201,7 +201,7 @@ def issue_invitation(
 def list_invitations(
     db: Session, actor: User, contract_id: UUID, limit: int, offset: int,
 ) -> InvitationList:
-    require_contract_owner(db, contract_id, actor.id)
+    require_contract_role(db, contract_id, actor.id, ContractRole.OWNER)
     items, total = repository.list_invitations(db, contract_id, limit, offset)
     now = datetime.now(UTC)
     return InvitationList(
@@ -213,16 +213,18 @@ def list_invitations(
 def get_details(
     db: Session, actor: User, contract_id: UUID, invitation_id: UUID,
 ) -> InvitationDetails:
-    require_contract_owner(db, contract_id, actor.id)
+    require_contract_role(db, contract_id, actor.id, ContractRole.OWNER)
     return _details(repository.get_invitation(db, contract_id, invitation_id), datetime.now(UTC))
 
 
 def revoke(
     db: Session, actor: User, contract_id: UUID, invitation_id: UUID,
 ) -> InvitationDetails:
+    actor_id = actor.id
+    require_contract_role(db, contract_id, actor_id, ContractRole.OWNER)
     with _write(db):
         repository.lock_contract(db, contract_id)
-        require_contract_owner(db, contract_id, actor.id)
+        require_contract_role(db, contract_id, actor_id, ContractRole.OWNER)
         invitation = repository.get_invitation(db, contract_id, invitation_id, lock=True)
         now = datetime.now(UTC)
         status = _effective_status(invitation, now)

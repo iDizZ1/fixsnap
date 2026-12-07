@@ -2,12 +2,11 @@ from ipaddress import IPv6Address, ip_address
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import get_current_user
-from app.modules.auth.http import AuthRoute
 from app.modules.invitations import service
 from app.modules.invitations.config import InvitationSettings, get_invitation_settings
 from app.modules.invitations.schemas import (
@@ -22,8 +21,7 @@ from app.modules.invitations.schemas import (
 )
 from app.modules.users.models import User
 
-# Используем существующее преобразование AuthError до общей интеграции с core.
-router = APIRouter(tags=["invitations"], route_class=AuthRoute)
+router = APIRouter(tags=["invitations"])
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Database = Annotated[Session, Depends(get_db)]
 Settings = Annotated[InvitationSettings, Depends(get_invitation_settings)]
@@ -75,9 +73,10 @@ def _client_ip(request: Request) -> str:
     responses={**_document_errors(409, 429), 201: _ISSUED_RESPONSE},
 )
 def issue(
-    contract_id: UUID, body: InvitationCreate, actor: CurrentUser, db: Database,
+    contract_id: UUID, body: InvitationCreate, response: Response, actor: CurrentUser, db: Database,
     settings: Settings,
 ) -> InvitationIssued:
+    response.headers["Cache-Control"] = "no-store"
     return service.issue_invitation(
         db, settings, actor, contract_id, recipient_phone=body.recipient_phone,
     )
@@ -108,9 +107,10 @@ def details(
     responses={**_document_errors(409, 429), 201: _ISSUED_RESPONSE},
 )
 def resend(
-    contract_id: UUID, invitation_id: UUID, actor: CurrentUser, db: Database,
+    contract_id: UUID, invitation_id: UUID, response: Response, actor: CurrentUser, db: Database,
     settings: Settings,
 ) -> InvitationIssued:
+    response.headers["Cache-Control"] = "no-store"
     return service.issue_invitation(db, settings, actor, contract_id, previous_id=invitation_id)
 
 
