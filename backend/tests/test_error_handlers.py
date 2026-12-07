@@ -1,5 +1,7 @@
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field
 
 from app.core.exceptions import (
     AppError,
@@ -72,3 +74,56 @@ def test_module_specific_error() -> None:
             "details": {},
         }
     }
+
+
+def test_validation_does_not_expose_input() -> None:
+    class Input(BaseModel):
+        code: str = Field(pattern=r"^[0-9]{6}$")
+
+    app = create_app()
+
+    @app.post("/test-validation")
+    def endpoint(data: Input) -> None:
+        pass
+
+    with TestClient(app) as client:
+        response = client.post("/test-validation", json={"code": "private-secret"})
+        malformed = client.post("/test-validation", content='{"code":"private-secret"')
+    for result in (response, malformed):
+        assert result.status_code == 422
+        assert result.json() == {
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Некорректные данные запроса",
+                "details": {},
+            }
+        }
+        assert "private-secret" not in result.text
+
+
+def test_framework_errors() -> None:
+    with TestClient(create_app()) as client:
+        missing = client.get("/unknown")
+        method = client.post("/api/v1/health")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "NOT_FOUND"
+    assert method.status_code == 405
+    assert method.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+    assert "GET" in method.headers["Allow"]
+
+
+def test_http_exception_preserves_headers_without_exposing_detail() -> None:
+    app = create_app()
+
+    @app.get("/test-error")
+    def endpoint() -> None:
+        raise HTTPException(
+            status_code=429, detail="private-secret", headers={"Retry-After": "45"}
+        )
+
+    with TestClient(app) as client:
+        response = client.get("/test-error")
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "RATE_LIMITED"
+    assert response.headers["Retry-After"] == "45"
+    assert "private-secret" not in response.text
