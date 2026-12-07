@@ -127,3 +127,24 @@ def test_http_exception_preserves_headers_without_exposing_detail() -> None:
     assert response.json()["error"]["code"] == "RATE_LIMITED"
     assert response.headers["Retry-After"] == "45"
     assert "private-secret" not in response.text
+
+
+def test_unexpected_error_is_safe() -> None:
+    app = create_app()
+
+    @app.get("/test-error")
+    def endpoint() -> None:
+        raise RuntimeError("private-secret")
+
+    # Starlette повторно выбрасывает серверную ошибку после отправки ответа.
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/test-error")
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": {
+            "code": "INTERNAL_ERROR",
+            "message": "Внутренняя ошибка сервера",
+            "details": {},
+        }
+    }
+    assert "private-secret" not in response.text

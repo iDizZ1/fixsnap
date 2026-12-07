@@ -68,8 +68,14 @@ async def handle_http_error(request: Request, exc: HTTPException) -> JSONRespons
     return error_response(exc.status_code, code, message, headers=exc.headers)
 
 
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # Не раскрываем SQL, traceback и внутренние сообщения исключений клиенту.
+    return error_response(500, "INTERNAL_ERROR", "Внутренняя ошибка сервера")
+
+
 def register_error_handlers(application: FastAPI) -> None:
     """Подключаем обработчики один раз при создании приложения."""
     application.add_exception_handler(AppError, handle_app_error)
     application.add_exception_handler(RequestValidationError, handle_validation_error)
     application.add_exception_handler(HTTPException, handle_http_error)
+    application.add_exception_handler(Exception, handle_unexpected_error)
