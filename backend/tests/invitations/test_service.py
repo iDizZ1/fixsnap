@@ -2,7 +2,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
 
 from app.core.exceptions import (
     BusinessValidationError,
@@ -13,7 +12,7 @@ from app.core.exceptions import (
     ServiceUnavailableError,
 )
 from app.modules.contracts.enums import ContractRole, ContractStatus
-from app.modules.contracts.models import Contract, ContractParticipant
+from app.modules.contracts.models import ContractParticipant
 from app.modules.invitations import service
 from app.modules.invitations.enums import InvitationStatus
 from app.modules.invitations.exceptions import (
@@ -25,38 +24,7 @@ from app.modules.invitations.exceptions import (
 )
 from app.modules.invitations.models import ContractInvitation
 from app.modules.invitations.schemas import InvitationCredentials
-from app.modules.properties.models import Property
-from app.modules.users.models import User
-from tests.test_invitations_security import invitation_settings as _invitation_settings  # noqa: F401
-
-IP = "192.0.2.1"
-
-
-def seed(db):
-    now = datetime.now(UTC)
-    owner = User(phone_e164="+12025550101", phone_verified_at=now)
-    recipient = User(phone_e164="+12025550102", phone_verified_at=now)
-    other = User(phone_e164="+12025550103", phone_verified_at=now)
-    apartment = Property(
-        manager=owner, city="Москва", address_line="Тестовый адрес", timezone="Europe/Moscow",
-    )
-    contract = Contract(property=apartment, created_by=owner)
-    another = Contract(property=apartment, created_by=owner)
-    db.add_all([
-        recipient, other,
-        ContractParticipant(contract=contract, user=owner, role=ContractRole.OWNER),
-        ContractParticipant(contract=another, user=owner, role=ContractRole.OWNER),
-    ])
-    db.flush()
-    return owner, recipient, other, contract, another
-
-
-@pytest.fixture(name="scenario")
-def scenario(concurrent_auth_engine):
-    with Session(concurrent_auth_engine, expire_on_commit=False) as db:
-        records = seed(db)
-        db.commit()
-        yield db, *records
+from tests.invitations.helpers import IP, NEW_RECIPIENT_PHONE
 
 
 def test_issue_permissions_and_contract_state(scenario, invitation_settings):
@@ -80,7 +48,8 @@ def test_issue_permissions_and_contract_state(scenario, invitation_settings):
     with pytest.raises(BusinessValidationError):
         issue(owner, "5551234")
     # Получатель приглашения может ещё не иметь аккаунта.
-    result = issue(owner, "+1 (202) 555-0104")
+    result = issue(owner, "+7 (916) 123-45-04")
+    assert result.recipient_phone_e164 == NEW_RECIPIENT_PHONE
     stored = db.get(ContractInvitation, result.id)
     assert stored.token_hash != result.token.encode()
     assert stored.code_hmac != result.code.encode()
@@ -155,17 +124,6 @@ def test_resend_expired_and_revoke(scenario, invitation_settings, monkeypatch):
         )
 
 
-@pytest.fixture(name="fixed_invitation_clock")
-def fixed_invitation_clock(monkeypatch):
-    class FixedClock:
-        @staticmethod
-        def now(tz):
-            return datetime(2026, 1, 1, tzinfo=UTC)
-
-    monkeypatch.setattr(service, "datetime", FixedClock)
-
-
-@pytest.mark.usefixtures("fixed_invitation_clock")
 def test_preview_and_accept_share_persistent_limit(scenario, invitation_settings):
     db, _, recipient, _, _, _ = scenario
     settings = invitation_settings.model_copy(update={"redeem_user_limit": 1})
@@ -216,7 +174,6 @@ def test_expiration_maintenance_closes_only_due_invitations(scenario, invitation
     assert service.expire_invitations(db, issued.expires_at) == 0
 
 
-@pytest.mark.usefixtures("fixed_invitation_clock")
 def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_settings):
     db, owner, recipient, _, contract, _ = scenario
     issued = service.issue_invitation(

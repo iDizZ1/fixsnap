@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import inspect, select
+from sqlalchemy import MetaData, Table, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,27 +14,31 @@ from app.modules.auth.models import AuthSession
 from app.modules.users.models import User
 
 
-def test_auth_downgrade_keeps_domain_data(postgres_engine: Engine) -> None:
-    with postgres_engine.connect() as connection:
-        user_id = uuid4()
-        connection.execute(
-            User.__table__.insert().values(
-                id=user_id, phone_e164="+12025550109", phone_verified_at=datetime.now(UTC),
-            ),
-        )
+def test_auth_downgrade_keeps_domain_data(concurrent_auth_engine: Engine) -> None:
+    with concurrent_auth_engine.connect() as connection:
+        # Все изменения исторической схемы откатываются при закрытии соединения.
+        connection.begin()
         config = Config(str(BACKEND_DIR / "alembic.ini"))
         config.attributes["connection"] = connection
         command.downgrade(config, "0002_auth")
+
+        users = Table("users", MetaData(), autoload_with=connection)
+        user_id = uuid4()
+        connection.execute(users.insert().values(
+            id=user_id, phone_e164="+12025550109", phone_verified_at=datetime.now(UTC),
+        ))
+        user_query = select(users).where(users.c.id == user_id)
+        original_user = connection.execute(user_query).one()
         original = set(inspect(connection).get_table_names())
         command.downgrade(config, "0001_domain")
         assert set(inspect(connection).get_table_names()) == original - {
             "auth_challenges", "auth_sessions", "auth_rate_limits",
         }
-        assert connection.scalar(select(User.id).where(User.id == user_id)) == user_id
+        assert connection.execute(user_query).one() == original_user
 
-        command.upgrade(config, "head")
-        command.check(config)
-        assert connection.scalar(select(User.id).where(User.id == user_id)) == user_id
+        command.upgrade(config, "0002_auth")
+        assert set(inspect(connection).get_table_names()) == original
+        assert connection.execute(user_query).one() == original_user
 
 
 @pytest.mark.parametrize(

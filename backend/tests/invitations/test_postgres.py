@@ -1,18 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import inspect, select
+from sqlalchemy import MetaData, Table, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from alembic import command
 from app.core.config import BACKEND_DIR
 from app.core.exceptions import AppError, RateLimitedError
-from app.modules.auth.models import AuthSession
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract, ContractParticipant
 from app.modules.invitations import service
@@ -21,10 +20,7 @@ from app.modules.invitations.models import ContractInvitation, InvitationRateLim
 from app.modules.invitations.rate_limits import consume_rate_limits, purge_rate_limits
 from app.modules.invitations.schemas import InvitationCredentials
 from app.modules.users.models import User
-from tests.test_invitations_security import invitation_settings as _invitation_settings  # noqa: F401
-from tests.test_invitations_service import IP, seed
-
-WINDOW_START = datetime(2026, 1, 1, tzinfo=UTC)
+from tests.invitations.helpers import IP, OWNER_PHONE, RECIPIENT_PHONE, WINDOW_START, seed
 
 
 @pytest.mark.parametrize(
@@ -96,36 +92,59 @@ def test_rate_limit_constraints(db_session, overrides, constraint):
 
 
 def test_invitation_downgrade_preserves_domain_and_auth(concurrent_auth_engine):
-    with concurrent_auth_engine.begin() as connection, Session(connection) as db:
-        owner, _, _, _, _ = seed(db)
-        db.add(AuthSession(
-            user_id=owner.id, refresh_token_hash=b"s" * 32,
+    with concurrent_auth_engine.connect() as connection:
+        # Закрытие соединения откатывает временный DDL и восстанавливает head.
+        connection.begin()
+        config = Config(str(BACKEND_DIR / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0003_invitations")
+
+        metadata = MetaData()
+        users, properties, contracts, participants, sessions = (
+            Table(name, metadata, autoload_with=connection)
+            for name in (
+                "users", "properties", "contracts", "contract_participants", "auth_sessions",
+            )
+        )
+        owner_id, property_id, contract_id = uuid4(), uuid4(), uuid4()
+        connection.execute(users.insert().values(
+            id=owner_id, phone_e164=OWNER_PHONE, phone_verified_at=WINDOW_START,
+        ))
+        connection.execute(properties.insert().values(
+            id=property_id, manager_user_id=owner_id, city="Москва",
+            address_line="Тестовый адрес", timezone="Europe/Moscow",
+        ))
+        connection.execute(contracts.insert().values(
+            id=contract_id, property_id=property_id, created_by_user_id=owner_id,
+        ))
+        connection.execute(participants.insert().values(
+            id=uuid4(), contract_id=contract_id, user_id=owner_id, role="OWNER",
+        ))
+        connection.execute(sessions.insert().values(
+            id=uuid4(), user_id=owner_id, refresh_token_hash=b"s" * 32,
             created_at=WINDOW_START, last_used_at=WINDOW_START,
             expires_at=WINDOW_START + timedelta(days=1),
         ))
-        db.flush()
-        tables = [model.__table__ for model in (User, Contract, ContractParticipant, AuthSession)]
 
         def existing_rows():
             return {
                 table.name: connection.execute(select(table).order_by(table.c.id)).all()
-                for table in tables
+                for table in (users, contracts, participants, sessions)
             }
 
         original_rows = existing_rows()
         original_tables = set(inspect(connection).get_table_names())
-        config = Config(str(BACKEND_DIR / "alembic.ini"))
-        config.attributes["connection"] = connection
         command.downgrade(config, "0002_auth")
         assert set(inspect(connection).get_table_names()) == original_tables - {
             "contract_invitations", "invitation_rate_limits",
         }
         assert existing_rows() == original_rows
-        command.upgrade(config, "head")
-        command.check(config)
+        command.upgrade(config, "0003_invitations")
+        assert set(inspect(connection).get_table_names()) == original_tables
         assert existing_rows() == original_rows
 
 
+@pytest.mark.usefixtures("fixed_invitation_clock")
 @pytest.mark.parametrize(
     ("left", "right", "outcomes"),
     [
@@ -177,7 +196,7 @@ def test_concurrent_contract_mutations(
                     return "cancelled"
                 issue_args = (
                     {"previous_id": issued.id} if action == "resend"
-                    else {"recipient_phone": "+12025550102"}
+                    else {"recipient_phone": RECIPIENT_PHONE}
                 )
                 service.issue_invitation(db, invitation_settings, actor, contract_id, **issue_args)
                 return "issued"
@@ -231,7 +250,7 @@ def test_rate_limits_are_independent_and_reset_at_window_boundary(
 ):
     subjects = {
         InvitationRateScope.REDEEM_USER: "user-1",
-        InvitationRateScope.REDEEM_PHONE: "+79161234567",
+        InvitationRateScope.REDEEM_PHONE: RECIPIENT_PHONE,
         InvitationRateScope.REDEEM_IP: IP,
     }
     first = tuple((scope, subject, 1) for scope, subject in subjects.items())

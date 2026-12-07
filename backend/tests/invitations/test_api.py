@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -16,11 +17,12 @@ from app.modules.invitations import service
 from app.modules.invitations.config import get_invitation_settings
 from app.modules.invitations.enums import InvitationStatus
 from app.modules.invitations.models import ContractInvitation
-from tests.test_invitations_security import invitation_settings as _invitation_settings  # noqa: F401
-from tests.test_invitations_service import fixed_invitation_clock as _fixed_clock  # noqa: F401
-from tests.test_invitations_service import scenario as _scenario  # noqa: F401
+from tests.invitations.helpers import NEW_RECIPIENT_PHONE
+
+UUID_PATTERN = re.compile(r"\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b", re.IGNORECASE)
 
 
+@pytest.mark.usefixtures("fixed_invitation_secrets")
 def test_invitation_api(scenario, invitation_settings, caplog):
     caplog.set_level(logging.INFO)
     db, owner, recipient, other, contract, _ = scenario
@@ -34,12 +36,12 @@ def test_invitation_api(scenario, invitation_settings, caplog):
         created = client.post(path, json={"recipient_phone": recipient.phone_e164})
         assert created.status_code == 201
         assert created.headers["Cache-Control"] == "no-store"
-        issued = created.json()
-        details = client.get(f"{path}/{issued['id']}").json()
-        assert details["id"] == issued["id"]
+        initial = created.json()
+        details = client.get(f"{path}/{initial['id']}").json()
+        assert details["id"] == initial["id"]
         assert {"token", "code", "invite_url", "code_hmac", "token_hash"}.isdisjoint(details)
         assert client.get(path, params={"limit": 1, "offset": 1}).json()["items"] == []
-        resent = client.post(f"{path}/{issued['id']}/resend")
+        resent = client.post(f"{path}/{initial['id']}/resend")
         assert resent.status_code == 201
         assert resent.headers["Cache-Control"] == "no-store"
         issued = resent.json()
@@ -58,11 +60,14 @@ def test_invitation_api(scenario, invitation_settings, caplog):
         assert bad.status_code == 422
         assert issued["token"] not in bad.text
         assert issued["code"] not in bad.text
-        assert issued["token"] not in caplog.text
-        assert issued["code"] not in caplog.text
         accepted = client.post("/api/v1/invitations/accept", json={"token": issued["token"]})
         assert accepted.status_code == 200
         assert accepted.json()["role"] == "TENANT"
+        # UUID в URL не относится к секретам и может случайно содержать шесть цифр.
+        logs = UUID_PATTERN.sub("<uuid>", caplog.text)
+        for credentials in (initial, issued):
+            assert credentials["token"] not in logs
+            assert credentials["code"] not in logs
 
 
 def test_real_auth_dependency_uses_correct_error_status(auth_settings):
@@ -95,7 +100,7 @@ def test_openapi_documents_errors():
 
 def test_new_recipient_can_accept_after_otp_login(auth_client, scenario, invitation_settings):
     db, owner, _, _, contract, _ = scenario
-    phone = "+12025550144"
+    phone = NEW_RECIPIENT_PHONE
     issued = service.issue_invitation(
         db, invitation_settings, owner, contract.id, recipient_phone=phone,
     )
@@ -184,7 +189,7 @@ def test_database_unavailable_uses_safe_global_response(invitation_settings, db_
     assert sent["token"] not in caplog.text
 
 
-@pytest.mark.usefixtures("fixed_invitation_clock")
+@pytest.mark.usefixtures("fixed_invitation_secrets")
 def test_rate_limit_header_and_rejected_request_preserve_invitation(
     scenario, invitation_settings, caplog,
 ):
