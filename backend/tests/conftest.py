@@ -15,6 +15,15 @@ from alembic.config import Config
 from app.core.config import BACKEND_DIR
 from app.db import models  # noqa: F401 - регистрация моделей
 from app.db.base import Base
+from app.modules.auth.config import AuthSettings
+
+
+@pytest.fixture
+def auth_settings() -> AuthSettings:
+    return AuthSettings(
+        env="test", otp_provider="fake", jwt_secret="j" * 32,
+        otp_hmac_secret="o" * 32, rate_limit_secret="r" * 32,
+    )
 
 
 @pytest.fixture(scope="session")
