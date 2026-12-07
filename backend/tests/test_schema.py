@@ -15,6 +15,7 @@ from app.modules.inventory.enums import ItemCondition
 EXPECTED_TABLES = {
     "users", "properties", "contracts", "contract_participants",
     "inventories", "inventory_rooms", "inventory_items",
+    "auth_challenges", "auth_sessions", "auth_rate_limits",
 }
 
 

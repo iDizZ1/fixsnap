@@ -14,12 +14,16 @@ dependencies = [
     "alembic>=1.13,<2",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.6,<3",
+    "phonenumbers>=8.13,<10",
+    "PyJWT>=2.10,<3",
+    "email-validator>=2.2,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8,<10",
     "httpx>=0.27,<1",
+    "httpx2>=2,<3",
     "ruff>=0.9,<1",
 ]
 
