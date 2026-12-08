@@ -107,3 +107,15 @@ class PropertyCreated(BaseModel):
     inventory_id: UUID
     inventory_revision: int
     property: PropertyDetails
+
+
+class _ErrorBody(BaseModel):
+    code: str
+    message: str
+    details: dict[str, object]
+
+
+class PropertyApiError(BaseModel):
+    """Документирует общий формат ошибок core, не заменяя его обработчики."""
+
+    error: _ErrorBody
