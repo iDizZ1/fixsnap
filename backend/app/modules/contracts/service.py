@@ -6,19 +6,30 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.exceptions import (
+    BusinessValidationError,
+    InvalidStateError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.modules.auth.errors import AuthError
 from app.modules.contracts import repository
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract, ContractParticipant
-from app.modules.contracts.permissions import ContractPermission, get_allowed_actions_for_state
+from app.modules.contracts.permissions import (
+    ContractPermission,
+    get_allowed_actions_for_state,
+    require_contract_permission,
+)
 from app.modules.contracts.repository import ContractView
 from app.modules.contracts.schemas import (
     ContractCreate,
     ContractCreated,
     ContractDetails,
     ContractDisplayStatus,
+    ContractList,
     ContractSummary,
+    ContractUpdate,
     ParticipantDetails,
 )
 from app.modules.inventory.enums import InventoryStatus
@@ -166,6 +177,71 @@ def create_contract_draft(
             inventory_id=inventory.id, inventory_revision=inventory.revision,
             contract=_details(_require_view(db, contract.id, actor_id), actor_id),
         )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return result
+
+
+def list_my_contracts(
+    db: Session, actor: User, *, role: ContractRole | None = None,
+    status: ContractStatus | None = None, property_id: UUID | None = None,
+    limit: int = 20, offset: int = 0,
+) -> ContractList:
+    actor_id = actor.id
+    views, total = repository.list_accessible_contracts(
+        db, actor_id, now=datetime.now(UTC), role=role, status=status,
+        property_id=property_id, limit=limit, offset=offset,
+    )
+    return ContractList(
+        items=[_summary(view, actor_id) for view in views], total=total,
+        limit=limit, offset=offset,
+    )
+
+
+def get_contract(db: Session, actor: User, contract_id: UUID) -> ContractDetails:
+    actor_id = actor.id
+    require_contract_permission(db, contract_id, actor_id, ContractPermission.READ_CONTRACT)
+    return _details(_require_view(db, contract_id, actor_id), actor_id)
+
+
+def _lock_for_action(
+    db: Session, contract_id: UUID, actor_id: UUID, permission: ContractPermission,
+) -> Contract:
+    # Порядок: проверка прав -> Contract FOR UPDATE -> повторная проверка.
+    # Тот же корневой lock используют приглашения и будущие изменения описи.
+    require_contract_permission(db, contract_id, actor_id, permission)
+    contract = repository.lock_contract(db, contract_id)
+    require_contract_permission(db, contract_id, actor_id, permission)
+    _require_active_actor(db, actor_id)
+    return contract
+
+
+def _require_draft_inventory(view: ContractView) -> None:
+    if view.inventory is not None and view.inventory.status != InventoryStatus.DRAFT:
+        raise InvalidStateError("Условия недоступны для изменения после отправки описи на проверку")
+
+
+def update_contract_terms(
+    db: Session, actor: User, contract_id: UUID, data: ContractUpdate,
+) -> ContractDetails:
+    actor_id = actor.id
+    try:
+        contract = _lock_for_action(
+            db, contract_id, actor_id, ContractPermission.UPDATE_CONTRACT_TERMS,
+        )
+        _require_draft_inventory(_require_view(db, contract_id, actor_id))
+        changes = data.model_dump(exclude_unset=True)
+        starts_on = changes.get("starts_on", contract.starts_on)
+        ends_on = changes.get("ends_on", contract.ends_on)
+        # Сравниваем с сохранённой второй датой даже при обновлении только одной.
+        if starts_on is not None and ends_on is not None and ends_on <= starts_on:
+            raise BusinessValidationError("Дата выезда должна быть позже даты заезда")
+        for field, value in changes.items():
+            setattr(contract, field, value)
+        db.flush()
+        result = _details(_require_view(db, contract_id, actor_id), actor_id)
         db.commit()
     except Exception:
         db.rollback()
