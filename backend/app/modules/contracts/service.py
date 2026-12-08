@@ -31,6 +31,7 @@ from app.modules.contracts.schemas import (
     ContractSummary,
     ContractUpdate,
     ParticipantDetails,
+    ParticipantList,
 )
 from app.modules.inventory.enums import InventoryStatus
 from app.modules.inventory.models import Inventory
@@ -240,6 +241,36 @@ def update_contract_terms(
             raise BusinessValidationError("Дата выезда должна быть позже даты заезда")
         for field, value in changes.items():
             setattr(contract, field, value)
+        db.flush()
+        result = _details(_require_view(db, contract_id, actor_id), actor_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return result
+
+
+def get_contract_participants(
+    db: Session, actor: User, contract_id: UUID,
+) -> ParticipantList:
+    actor_id = actor.id
+    require_contract_permission(db, contract_id, actor_id, ContractPermission.READ_PARTICIPANTS)
+    return ParticipantList(items=_participants(_require_view(db, contract_id, actor_id)))
+
+
+def cancel_contract_draft(db: Session, actor: User, contract_id: UUID) -> ContractDetails:
+    """Отменяет черновик без арендатора, сохраняя историю договора и описи."""
+    actor_id = actor.id
+    try:
+        contract = _lock_for_action(db, contract_id, actor_id, ContractPermission.CANCEL_CONTRACT)
+        view = _require_view(db, contract_id, actor_id)
+        _require_draft_inventory(view)
+        if view.has_tenant:
+            raise InvalidStateError("Нельзя отменить черновик с присоединившимся арендатором")
+        # Приглашения используют тот же Contract FOR UPDATE. Принятие и отмена
+        # не могут завершиться одновременно для одного договора.
+        contract.lifecycle_status = ContractStatus.CANCELLED
+        repository.close_pending_invitations(db, contract_id, now=datetime.now(UTC))
         db.flush()
         result = _details(_require_view(db, contract_id, actor_id), actor_id)
         db.commit()

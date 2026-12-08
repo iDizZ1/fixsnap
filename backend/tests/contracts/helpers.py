@@ -1,5 +1,5 @@
-from datetime import UTC, datetime
-from uuid import UUID
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract, ContractParticipant
 from app.modules.inventory.models import Inventory
+from app.modules.invitations.enums import InvitationStatus
+from app.modules.invitations.models import ContractInvitation
 from app.modules.properties.models import Property
 from app.modules.users.models import User
 
@@ -53,3 +55,24 @@ def contract_counts(db: Session) -> tuple[int, int, int]:
 
 def contract_ids(views) -> set[UUID]:
     return {view.contract.id for view in views}
+
+
+def make_invitation(
+    db: Session, contract: Contract, owner: User, recipient: User, *, expired: bool = False,
+    status: InvitationStatus = InvitationStatus.PENDING,
+) -> ContractInvitation:
+    now = datetime.now(UTC)
+    invitation = ContractInvitation(
+        contract_id=contract.id,
+        created_by_user_id=owner.id,
+        recipient_phone_e164=recipient.phone_e164,
+        token_hash=uuid4().bytes + uuid4().bytes,
+        code_hmac=uuid4().bytes + uuid4().bytes,
+        created_at=now - timedelta(hours=2),
+        expires_at=now + timedelta(hours=-1 if expired else 1),
+        status=status,
+        revoked_at=now if status == InvitationStatus.REVOKED else None,
+    )
+    db.add(invitation)
+    db.flush()
+    return invitation

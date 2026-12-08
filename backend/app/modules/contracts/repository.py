@@ -110,3 +110,23 @@ def lock_contract(db: Session, contract_id: UUID) -> Contract:
     if contract is None:
         raise NotFoundError("Договор не найден")
     return contract
+
+
+def close_pending_invitations(db: Session, contract_id: UUID, *, now: datetime) -> None:
+    """Под блокировкой договора закрывает приглашения в транзакции отмены."""
+    rows = db.execute(
+        select(ContractInvitation, ContractInvitation.expires_at <= now)
+        .where(
+            ContractInvitation.contract_id == contract_id,
+            ContractInvitation.status == InvitationStatus.PENDING,
+        )
+        .order_by(ContractInvitation.id)
+        .with_for_update(of=ContractInvitation)
+        .execution_options(populate_existing=True),
+    )
+    for invitation, expired in rows:
+        if expired:
+            invitation.status = InvitationStatus.EXPIRED
+        else:
+            invitation.status = InvitationStatus.REVOKED
+            invitation.revoked_at = max(now, invitation.created_at)
