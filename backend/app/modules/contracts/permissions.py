@@ -151,10 +151,17 @@ def get_allowed_actions(
 ) -> tuple[ContractPermission, ...]:
     """Список разрешений по роли и состоянию, а не гарантия успеха операции."""
     participant, contract_status, inventory_status = _get_access_context(db, contract_id, actor_id)
+    return get_allowed_actions_for_state(participant.role, contract_status, inventory_status)
+
+
+def get_allowed_actions_for_state(
+    role: ContractRole, contract_status: ContractStatus, inventory_status: InventoryStatus | None,
+) -> tuple[ContractPermission, ...]:
+    """Та же матрица для уже проверенного SQL-снимка списка или карточки."""
     allowed = []
     for permission in ContractPermission:
         try:
-            _check_permission(participant.role, contract_status, inventory_status, permission)
+            _check_permission(role, contract_status, inventory_status, permission)
         except (NotFoundError, PermissionDeniedError, InvalidStateError):
             continue
         allowed.append(permission)
