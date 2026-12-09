@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.exceptions import (
+    BusinessValidationError,
     InvalidStateError,
     NotFoundError,
     PermissionDeniedError,
@@ -18,10 +19,11 @@ from app.modules.inventory.schemas import (
     MAX_REVISION,
     ItemCreate,
     ItemUpdate,
+    OrderUpdate,
     RoomCreate,
     RoomUpdate,
 )
-from tests.inventory.helpers import make_item
+from tests.inventory.helpers import make_item, make_room
 
 
 def test_read_tree_and_room(db_session, inventory_scenario):
@@ -260,3 +262,83 @@ def test_revision_overflow_rolls_back_edit(db_session, inventory_scenario):
             expected_revision=MAX_REVISION, name="Не менять",
         ))
     assert s.item.name == "Стол" and s.inventory.revision == MAX_REVISION
+
+
+def test_reorder_rooms_updates_dense_order_once(db_session, inventory_scenario):
+    s = inventory_scenario
+    room = make_room(db_session, s.inventory, s.owner, "Коридор", sort_order=100)
+    room_ids = [room.id, s.other_room.id, s.room.id]
+    db_session.commit()
+    result = service.reorder_rooms(db_session, s.owner, s.contract.id, OrderUpdate(
+        expected_revision=1, ordered_ids=room_ids,
+    ))
+    assert result.inventory_revision == 2
+    tree = service.get_inventory(db_session, s.owner, s.contract.id)
+    assert [r.id for r in tree.rooms] == room_ids
+    assert [r.sort_order for r in tree.rooms] == [0, 1, 2]
+    assert s.foreign_room.sort_order == 0
+
+
+def test_reorder_items_is_limited_to_room(db_session, inventory_scenario):
+    s = inventory_scenario
+    item = make_item(db_session, s.room, s.owner, "Стул", sort_order=9)
+    item_ids = [item.id, s.item.id]
+    db_session.commit()
+    result = service.reorder_room_items(db_session, s.owner, s.contract.id, s.room.id, OrderUpdate(
+        expected_revision=1, ordered_ids=item_ids,
+    ))
+    assert result.inventory_revision == 2
+    room = service.get_room(db_session, s.owner, s.contract.id, s.room.id).room
+    assert [i.id for i in room.items] == item_ids
+    assert [i.sort_order for i in room.items] == [0, 1]
+    assert s.other_item.sort_order == 0
+
+
+@pytest.mark.parametrize("invalid", ["missing", "foreign", "unknown", "extra"])
+def test_reorder_requires_exact_room_set(db_session, inventory_scenario, invalid):
+    s = inventory_scenario
+    ordered_ids = {
+        "missing": [s.room.id],
+        "foreign": [s.room.id, s.foreign_room.id],
+        "unknown": [s.room.id, uuid4()],
+        "extra": [s.room.id, s.other_room.id, uuid4()],
+    }[invalid]
+    with pytest.raises(BusinessValidationError):
+        service.reorder_rooms(db_session, s.owner, s.contract.id, OrderUpdate(
+            expected_revision=1, ordered_ids=ordered_ids,
+        ))
+    assert s.inventory.revision == 1 and s.room.sort_order == 0 and s.other_room.sort_order == 1
+
+
+@pytest.mark.parametrize("target", ["other_item", "foreign_item"])
+def test_item_order_rejects_ids_from_other_rooms(db_session, inventory_scenario, target):
+    s = inventory_scenario
+    with pytest.raises(BusinessValidationError):
+        service.reorder_room_items(db_session, s.owner, s.contract.id, s.room.id, OrderUpdate(
+            expected_revision=1, ordered_ids=[getattr(s, target).id],
+        ))
+    assert s.inventory.revision == 1 and s.item.sort_order == 0
+
+
+def test_order_empty_room_and_repeat_require_current_revision(db_session, inventory_scenario):
+    s = inventory_scenario
+    empty = make_room(db_session, s.inventory, s.owner, "Пустая")
+    db_session.commit()
+    assert service.reorder_room_items(db_session, s.owner, s.contract.id, empty.id, OrderUpdate(
+        expected_revision=1, ordered_ids=[],
+    )).inventory_revision == 2
+    with pytest.raises(RevisionConflictError):
+        service.reorder_room_items(db_session, s.owner, s.contract.id, empty.id, OrderUpdate(
+            expected_revision=1, ordered_ids=[],
+        ))
+    assert s.inventory.revision == 2
+
+
+def test_reorder_rollback_restores_all_positions(db_session, inventory_scenario, monkeypatch):
+    s = inventory_scenario
+    monkeypatch.setattr(db_session, "commit", Mock(side_effect=RuntimeError("Тестовый сбой")))
+    with pytest.raises(RuntimeError, match="Тестовый сбой"):
+        service.reorder_rooms(db_session, s.owner, s.contract.id, OrderUpdate(
+            expected_revision=1, ordered_ids=[s.other_room.id, s.room.id],
+        ))
+    assert s.inventory.revision == 1 and s.room.sort_order == 0 and s.other_room.sort_order == 1

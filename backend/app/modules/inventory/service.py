@@ -6,7 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.exceptions import BusinessValidationError, NotFoundError, PermissionDeniedError
 from app.modules.contracts.permissions import (
     ContractPermission,
     get_allowed_actions_for_state,
@@ -21,6 +21,7 @@ from app.modules.inventory.schemas import (
     ItemDetails,
     ItemResult,
     ItemUpdate,
+    OrderUpdate,
     RevisionResult,
     RoomCreate,
     RoomDetails,
@@ -185,4 +186,33 @@ def delete_draft_item(
         item = repository.get_item_for_inventory(db, inventory.id, item_id, lock=True)
         # На этапе Media API запрещаем удаление цели при наличии активных фото.
         db.delete(item)
+        return RevisionResult(inventory_revision=_save_revision(db, inventory))
+
+
+def _reorder(
+    rows: list[InventoryRoom] | list[InventoryItem], ordered_ids: list[UUID],
+) -> None:
+    by_id = {row.id: row for row in rows}
+    # Принимаем полный список соседей. Не раскрываем, существует ли чужой ID.
+    if len(ordered_ids) != len(rows) or set(ordered_ids) != set(by_id):
+        raise BusinessValidationError("Передайте все идентификаторы текущего списка без повторов")
+    for position, row_id in enumerate(ordered_ids):
+        by_id[row_id].sort_order = position
+
+
+def reorder_rooms(
+    db: Session, actor: User, contract_id: UUID, data: OrderUpdate,
+) -> RevisionResult:
+    with _edit(db, actor, contract_id, data.expected_revision) as inventory:
+        _reorder(repository.list_rooms(db, inventory.id, lock=True), data.ordered_ids)
+        return RevisionResult(inventory_revision=_save_revision(db, inventory))
+
+
+def reorder_room_items(
+    db: Session, actor: User, contract_id: UUID, room_id: UUID, data: OrderUpdate,
+) -> RevisionResult:
+    with _edit(db, actor, contract_id, data.expected_revision) as inventory:
+        room = repository.get_room_for_inventory(db, inventory.id, room_id, lock=True)
+        rows = repository.list_room_items(db, inventory.id, room.id, lock=True)
+        _reorder(rows, data.ordered_ids)
         return RevisionResult(inventory_revision=_save_revision(db, inventory))
