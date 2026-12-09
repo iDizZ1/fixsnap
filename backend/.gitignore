@@ -11,3 +11,6 @@ __pycache__/
 htmlcov/
 coverage.xml
 test-results/
+
+# Приватное локальное хранилище для разработки.
+/.storage/
