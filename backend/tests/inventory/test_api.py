@@ -277,3 +277,40 @@ def test_openapi_inventory_routes_and_errors():
     delete = paths["/items/{item_id}"]["delete"]
     assert "requestBody" not in delete
     assert any(p["name"] == "expected_revision" and p["required"] for p in delete["parameters"])
+
+
+@pytest.mark.parametrize("operation", [
+    "add_room", "update_room", "delete_room", "order_rooms", "add_item", "update_item",
+    "delete_item", "order_items",
+])
+def test_every_write_requires_matching_revision(
+    inventory_scenario, inventory_api_client, operation,
+):
+    s = inventory_scenario
+    client, headers_for = inventory_api_client
+    path = _path(s)
+    room, item = f"{path}/rooms/{s.room.id}", f"{path}/items/{s.item.id}"
+    headers = headers_for(s.owner)
+    commands = {
+        "add_room": ("POST", path + "/rooms", {"name": "Тест"}),
+        "update_room": ("PATCH", room, {"name": "Тест"}),
+        "delete_room": ("DELETE", room, None),
+        "order_rooms": ("PUT", path + "/rooms/order", {"ordered_ids": [
+            str(s.room.id), str(s.other_room.id),
+        ]}),
+        "add_item": ("POST", room + "/items", {"name": "Тест"}),
+        "update_item": ("PATCH", item, {"name": "Тест"}),
+        "delete_item": ("DELETE", item, None),
+        "order_items": ("PUT", room + "/items/order", {"ordered_ids": [str(s.item.id)]}),
+    }
+    method, url, data = commands[operation]
+    before = client.get(path, headers=headers).json()
+    if method == "DELETE":
+        response = client.delete(url, headers=headers, params={"expected_revision": 2})
+    else:
+        response = client.request(method, url, headers=headers, json={
+            **data, "expected_revision": 2,
+        })
+    assert response.status_code == 409
+    assert response.json()["error"]["details"] == {"current_revision": 1}
+    assert client.get(path, headers=headers).json() == before
