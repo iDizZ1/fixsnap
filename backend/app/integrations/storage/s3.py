@@ -7,9 +7,12 @@ from botocore.client import BaseClient
 from botocore.exceptions import (
     BotoCoreError,
     ClientError,
+    CredentialRetrievalError,
     HTTPClientError,
     NoCredentialsError,
+    ParamValidationError,
     PartialCredentialsError,
+    UnknownParameterError,
 )
 from botocore.exceptions import (
     ConnectionError as SDKConnectionError,
@@ -75,9 +78,12 @@ class S3StorageProvider:
             if status in {401, 403} or code in {"AccessDenied", "InvalidAccessKeyId"}:
                 raise StorageAccessError("Нет доступа к хранилищу S3") from None
             if operation == "put_object":
-                if status in {409, 412} or code in {
-                    "ConditionalRequestConflict", "PreconditionFailed",
-                }:
+                if status == 409 or code == "ConditionalRequestConflict":
+                    # Конкурентный конфликт не подтверждает наличие объекта по ключу.
+                    raise StorageWriteOutcomeUnknownError(
+                        "Конфликт условной записи в S3, проверьте состояние объекта",
+                    ) from None
+                if status == 412 or code == "PreconditionFailed":
                     raise StorageObjectAlreadyExistsError("Ключ объекта уже занят") from None
                 if status in {408, 429} or (status is not None and status >= 500) or code in {
                     "RequestTimeout", "RequestTimeoutException", "SlowDown",
@@ -93,12 +99,20 @@ class S3StorageProvider:
                     self._call("head_bucket")
                     raise StorageObjectNotFoundError("Объект не найден") from None
             raise StorageUnavailableError("Операция с хранилищем S3 не выполнена") from None
-        except (NoCredentialsError, PartialCredentialsError):
+        except (NoCredentialsError, PartialCredentialsError, CredentialRetrievalError):
             raise StorageAccessError("Учётные данные хранилища недоступны") from None
+        except (ParamValidationError, UnknownParameterError):
+            # Ошибка проверки параметров возникает до отправки запроса.
+            raise StorageUnavailableError("Недопустимые параметры запроса к S3") from None
         except (SDKConnectionError, HTTPClientError):
             if operation == "put_object":
                 raise StorageWriteOutcomeUnknownError("Результат записи в S3 неизвестен") from None
             raise StorageUnavailableError("Не удалось подключиться к S3") from None
+        except BotoCoreError:
+            # Неизвестный сбой SDK мог возникнуть уже после отправки записи.
+            if operation == "put_object":
+                raise StorageWriteOutcomeUnknownError("Результат записи в S3 неизвестен") from None
+            raise StorageUnavailableError("Ошибка клиента хранилища S3") from None
 
     def put(
         self, key: str, source: BinaryIO, *, content_type: str, max_bytes: int,

@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import traceback
 from base64 import b64encode
 from hashlib import sha256
 from io import BytesIO
@@ -7,7 +8,14 @@ from pathlib import Path
 
 import boto3
 import pytest
-from botocore.exceptions import EndpointConnectionError, ReadTimeoutError
+from botocore.exceptions import (
+    CredentialRetrievalError,
+    EndpointConnectionError,
+    FlexibleChecksumError,
+    ParamValidationError,
+    ReadTimeoutError,
+    UnknownParameterError,
+)
 from botocore.response import StreamingBody
 from botocore.stub import ANY
 
@@ -90,7 +98,11 @@ def test_s3_request_contract(s3_client, s3_stub):
 
 
 @pytest.mark.parametrize(("status", "code", "expected"), [
-    (409, "ConditionalRequestConflict", StorageObjectAlreadyExistsError),
+    (409, "ConditionalRequestConflict", StorageWriteOutcomeUnknownError),
+    (409, "409", StorageWriteOutcomeUnknownError),
+    (400, "ConditionalRequestConflict", StorageWriteOutcomeUnknownError),
+    (412, "412", StorageObjectAlreadyExistsError),
+    (400, "PreconditionFailed", StorageObjectAlreadyExistsError),
     (412, "PreconditionFailed", StorageObjectAlreadyExistsError),
     (403, "AccessDenied", StorageAccessError),
     (500, "InternalError", StorageWriteOutcomeUnknownError),
@@ -102,7 +114,9 @@ def test_put_errors_are_typed_and_do_not_leak(s3_client, s3_stub, status, code, 
     storage = S3StorageProvider(BUCKET, s3_client)
     with pytest.raises(expected) as error:
         storage.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+    assert type(error.value) is expected
     assert marker not in str(error.value)
+    assert marker not in "".join(traceback.format_exception(error.value))
     assert marker not in caplog.text
     assert PAYLOAD.decode() not in caplog.text
 
@@ -146,6 +160,60 @@ def test_network_failure_keeps_put_outcome_unknown(s3_client, monkeypatch, sdk_e
         storage.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
     assert "sensitive" not in str(error.value)
     assert sent[0].closed
+
+
+@pytest.mark.parametrize("operation", ["put", "exists", "open", "delete"])
+@pytest.mark.parametrize(("kind", "expected"), [
+    ("validation", StorageUnavailableError),
+    ("unknown_parameter", StorageUnavailableError),
+    ("credentials", StorageAccessError),
+    ("checksum", StorageUnavailableError),
+])
+def test_other_sdk_errors_are_safe(s3_client, monkeypatch, operation, kind, expected, caplog):
+    marker = "sensitive sdk details"
+    errors = {
+        "validation": ParamValidationError(report=marker),
+        "unknown_parameter": UnknownParameterError(name=marker, operation="test", choices=[]),
+        "credentials": CredentialRetrievalError(provider="test", error_msg=marker),
+        "checksum": FlexibleChecksumError(error_msg=marker),
+    }
+    sdk_operation = {
+        "put": "put_object", "exists": "head_object", "open": "get_object",
+        "delete": "delete_object",
+    }[operation]
+    calls = []
+
+    def fail(**kwargs):
+        calls.append(kwargs)
+        raise errors[kind]
+
+    monkeypatch.setattr(s3_client, sdk_operation, fail)
+    storage = S3StorageProvider(BUCKET, s3_client)
+    if operation == "put" and kind == "checksum":
+        expected = StorageWriteOutcomeUnknownError
+    with pytest.raises(expected) as error:
+        if operation == "put":
+            with BytesIO(PAYLOAD) as source:
+                storage.put(KEY, source, content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+        else:
+            getattr(storage, operation)(KEY)
+    assert type(error.value) is expected
+    assert len(calls) == 1
+    if operation == "put":
+        assert calls[0]["Body"].closed
+    assert marker not in str(error.value)
+    assert marker not in "".join(traceback.format_exception(error.value))
+    assert marker not in caplog.text
+    assert PAYLOAD.decode() not in caplog.text
+
+
+def test_unexpected_programming_error_is_not_swallowed(s3_client, monkeypatch):
+    def fail(**kwargs):
+        raise TypeError("programming error")
+
+    monkeypatch.setattr(s3_client, "head_object", fail)
+    with pytest.raises(TypeError, match="programming error"):
+        S3StorageProvider(BUCKET, s3_client).exists(KEY)
 
 
 def test_incomplete_stream_is_safe_and_closed(s3_client, s3_stub):

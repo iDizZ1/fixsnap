@@ -1,4 +1,5 @@
 import errno
+import logging
 import os
 import stat
 from collections.abc import Iterator
@@ -14,6 +15,8 @@ from app.integrations.storage.exceptions import (
     StorageObjectNotFoundError,
     StorageUnavailableError,
 )
+
+_logger = logging.getLogger(__name__)
 
 _BINARY = getattr(os, "O_BINARY", 0)
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -32,6 +35,17 @@ def _storage_error(error: OSError) -> StorageAccessError | StorageUnavailableErr
     if error.errno == errno.ELOOP:
         return StorageAccessError("Недопустимый путь в хранилище")
     return StorageUnavailableError("Ошибка локального хранилища")
+
+
+def _cleanup_temporary(temporary: Path, directory: int | None) -> None:
+    """Очистка не должна менять результат публикации или скрывать исходную ошибку."""
+    try:
+        os.unlink(temporary, dir_fd=directory)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        # Не записываем путь, исходное исключение и содержимое объекта в лог.
+        _logger.warning("Не удалось удалить временный файл хранилища")
 
 
 class LocalStorageProvider:
@@ -89,7 +103,7 @@ class LocalStorageProvider:
                     except FileExistsError:
                         raise StorageObjectAlreadyExistsError("Ключ объекта уже занят") from None
                 finally:
-                    os.unlink(temporary, dir_fd=directory)
+                    _cleanup_temporary(temporary, directory)
             return StoredObject(key=key, size_bytes=size, content_type=content_type, sha256=digest)
         except OSError as error:
             raise _storage_error(error) from None

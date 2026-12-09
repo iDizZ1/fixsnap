@@ -2,6 +2,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 from threading import Barrier, Event
 
 import pytest
@@ -56,6 +57,92 @@ def test_write_io_failure_is_safe_and_cleans_files(local, monkeypatch):
         local.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
     assert "sensitive" not in str(error.value)
     assert list((local.root / "images").iterdir()) == []
+
+
+def _fail_temporary_cleanup(monkeypatch):
+    original_unlink = os.unlink
+
+    def fail(path, *args, **kwargs):
+        if Path(path).name.startswith(".storage-"):
+            raise PermissionError("sensitive temporary path")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", fail)
+
+
+def test_cleanup_failure_does_not_cancel_successful_publication(local, monkeypatch, caplog):
+    with monkeypatch.context() as patch:
+        _fail_temporary_cleanup(patch)
+        stored = local.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+    assert stored.key == KEY
+    assert stored.size_bytes == len(PAYLOAD)
+    assert stored.sha256 == sha256(PAYLOAD).hexdigest()
+    assert local.exists(KEY)
+    with local.open(KEY) as stream:
+        assert stream.read() == PAYLOAD
+    remaining = list((local.root / "images").glob(".storage-*"))
+    assert len(remaining) == 1
+    assert "Не удалось удалить временный файл хранилища" in caplog.text
+    assert "sensitive" not in caplog.text
+    assert str(local.root) not in caplog.text
+    assert PAYLOAD.decode() not in caplog.text
+    remaining[0].unlink()
+    assert local.exists(KEY)
+
+
+@pytest.mark.parametrize(("payload", "error"), [
+    (b"", EmptyFileError), (b"1234", FileTooLargeError),
+])
+def test_cleanup_failure_preserves_copy_error(local, monkeypatch, payload, error, caplog):
+    with monkeypatch.context() as patch:
+        _fail_temporary_cleanup(patch)
+        with pytest.raises(error):
+            local.put(KEY, BytesIO(payload), content_type=CONTENT_TYPE, max_bytes=3)
+    assert not local.exists(KEY)
+    assert "Не удалось удалить временный файл хранилища" in caplog.text
+    assert "sensitive" not in caplog.text
+
+
+def test_cleanup_failure_preserves_existing_object(local, monkeypatch, caplog):
+    local.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+    with monkeypatch.context() as patch:
+        _fail_temporary_cleanup(patch)
+        with pytest.raises(StorageObjectAlreadyExistsError):
+            local.put(KEY, BytesIO(b"other"), content_type=CONTENT_TYPE, max_bytes=5)
+    with local.open(KEY) as stream:
+        assert stream.read() == PAYLOAD
+    assert "sensitive" not in caplog.text
+
+
+def test_cleanup_failure_preserves_io_error(local, monkeypatch, caplog):
+    def fail(_):
+        raise OSError("sensitive fsync path")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail)
+        _fail_temporary_cleanup(patch)
+        with pytest.raises(StorageUnavailableError) as error:
+            local.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+    assert not isinstance(error.value, StorageAccessError)
+    assert "sensitive" not in str(error.value)
+    assert "sensitive" not in caplog.text
+    assert not local.exists(KEY)
+
+
+def test_already_removed_temporary_file_is_not_an_error(local, monkeypatch, caplog):
+    original_unlink = os.unlink
+
+    def removed(path, *args, **kwargs):
+        original_unlink(path, *args, **kwargs)
+        if Path(path).name.startswith(".storage-"):
+            raise FileNotFoundError("sensitive temporary path")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", removed)
+        local.put(KEY, BytesIO(PAYLOAD), content_type=CONTENT_TYPE, max_bytes=len(PAYLOAD))
+    assert local.exists(KEY)
+    assert "Не удалось удалить временный файл хранилища" not in caplog.text
+    assert list((local.root / "images").glob(".storage-*")) == []
 
 
 def test_concurrent_put_preserves_winner(local):
