@@ -5,11 +5,22 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.core.exceptions import InvalidStateError, NotFoundError, PermissionDeniedError
+from app.core.exceptions import (
+    InvalidStateError,
+    NotFoundError,
+    PermissionDeniedError,
+    RevisionConflictError,
+)
 from app.modules.inventory import repository, service
-from app.modules.inventory.enums import InventoryStatus
+from app.modules.inventory.enums import InventoryStatus, ItemCondition
 from app.modules.inventory.models import InventoryItem, InventoryRoom
-from app.modules.inventory.schemas import RoomCreate, RoomUpdate
+from app.modules.inventory.schemas import (
+    MAX_REVISION,
+    ItemCreate,
+    ItemUpdate,
+    RoomCreate,
+    RoomUpdate,
+)
 from tests.inventory.helpers import make_item
 
 
@@ -70,7 +81,8 @@ def test_add_and_patch_room(db_session, inventory_scenario):
     ))
     assert created.inventory_revision == 2
     assert created.room.name == "Ванная" and created.room.items == []
-    assert created.room.inventory_id == s.inventory.id and created.room.created_by_user_id == s.owner.id
+    assert created.room.inventory_id == s.inventory.id
+    assert created.room.created_by_user_id == s.owner.id
     updated = service.update_room(db_session, s.owner, s.contract.id, created.room.id, RoomUpdate(
         expected_revision=2, kind=None, name="Санузел",
     ))
@@ -130,3 +142,121 @@ def test_rollback_restores_room_items_and_revision(db_session, inventory_scenari
     assert db_session.scalar(select(InventoryItem.id).where(InventoryItem.id == item_id)) == item_id
     assert repository.get_inventory_for_contract(db_session, s.contract.id).id == inventory_id
     assert s.inventory.revision == 1
+
+
+def test_create_item_defaults_and_author(db_session, inventory_scenario):
+    s = inventory_scenario
+    result = service.add_item(db_session, s.owner, s.contract.id, s.room.id, ItemCreate(
+        expected_revision=1, name="  Холодильник  ",
+    ))
+    assert result.inventory_revision == 2 and result.item.name == "Холодильник"
+    assert result.item.condition is None and result.item.description is None
+    assert result.item.inventory_id == s.inventory.id and result.item.room_id == s.room.id
+    assert result.item.created_by_user_id == s.owner.id
+    assert service.get_item(db_session, s.owner, s.contract.id, result.item.id) == result
+    room = service.get_room(db_session, s.owner, s.contract.id, s.room.id)
+    assert {item.id for item in room.room.items} == {s.item.id, result.item.id}
+    assert room.inventory_revision == 2
+
+
+def test_patch_item_and_clear_optional_fields(db_session, inventory_scenario):
+    s = inventory_scenario
+    result = service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+        expected_revision=1, name="Стол обеденный", category="Мебель",
+        condition=ItemCondition.DAMAGED, description="Царапина", sort_order=3,
+    ))
+    assert result.inventory_revision == 2 and result.item.condition == ItemCondition.DAMAGED
+    cleared = service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+        expected_revision=2, category=None, condition=None, description=None,
+    ))
+    assert cleared.inventory_revision == 3 and cleared.item.name == "Стол обеденный"
+    assert cleared.item.sort_order == 3 and cleared.item.room_id == s.room.id
+    assert cleared.item.category is cleared.item.condition is cleared.item.description is None
+    assert cleared.item.created_by_user_id == s.owner.id
+
+
+def test_delete_item_preserves_siblings_and_room(db_session, inventory_scenario):
+    s = inventory_scenario
+    item_id, room_id = s.item.id, s.room.id
+    result = service.delete_draft_item(db_session, s.owner, s.contract.id, item_id, 1)
+    assert result.inventory_revision == 2
+    assert db_session.get(InventoryItem, item_id) is None
+    assert db_session.get(InventoryRoom, room_id) is not None
+    assert service.get_room(db_session, s.owner, s.contract.id, room_id).room.items == []
+    sibling = service.get_item(db_session, s.owner, s.contract.id, s.other_item.id)
+    assert sibling.inventory_revision == 2
+    with pytest.raises(NotFoundError):
+        service.delete_draft_item(db_session, s.owner, s.contract.id, item_id, 2)
+    assert s.inventory.revision == 2
+
+
+def test_item_operations_never_cross_contract_scope(db_session, inventory_scenario):
+    s = inventory_scenario
+    with pytest.raises(NotFoundError):
+        service.add_item(db_session, s.owner, s.contract.id, s.foreign_room.id, ItemCreate(
+            expected_revision=1, name="Не создавать",
+        ))
+    with pytest.raises(NotFoundError):
+        service.get_item(db_session, s.owner, s.contract.id, s.foreign_item.id)
+    with pytest.raises(NotFoundError):
+        service.update_item(db_session, s.owner, s.contract.id, s.foreign_item.id, ItemUpdate(
+            expected_revision=1, name="Не менять",
+        ))
+    with pytest.raises(NotFoundError):
+        service.delete_draft_item(db_session, s.owner, s.contract.id, s.foreign_item.id, 1)
+    assert s.foreign_item.name == "Стол" and s.inventory.revision == 1
+    assert s.foreign_contract.inventory.revision == 1
+
+
+def test_item_read_follows_same_permissions(db_session, inventory_scenario):
+    s = inventory_scenario
+    with pytest.raises(PermissionDeniedError):
+        service.get_item(db_session, s.tenant, s.contract.id, s.item.id)
+    s.inventory.status = InventoryStatus.IN_REVIEW
+    db_session.commit()
+    assert service.get_item(db_session, s.tenant, s.contract.id, s.item.id).item.id == s.item.id
+    with pytest.raises(PermissionDeniedError):
+        service.update_item(db_session, s.tenant, s.contract.id, s.item.id, ItemUpdate(
+            expected_revision=1, name="Не менять",
+        ))
+    assert s.inventory.revision == 1
+
+
+def test_room_and_item_changes_share_revision(db_session, inventory_scenario):
+    s = inventory_scenario
+    service.update_room(db_session, s.owner, s.contract.id, s.room.id, RoomUpdate(
+        expected_revision=1, name="Комната",
+    ))
+    with pytest.raises(RevisionConflictError) as caught:
+        service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+            expected_revision=1, name="Не менять",
+        ))
+    assert caught.value.details == {"current_revision": 2}
+    assert s.item.name == "Стол" and s.inventory.revision == 2
+    updated = service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+        expected_revision=2, name="Новый стол",
+    ))
+    assert updated.inventory_revision == 3
+
+
+def test_item_commit_failure_rolls_back_payload_and_revision(
+    db_session, inventory_scenario, monkeypatch,
+):
+    s = inventory_scenario
+    monkeypatch.setattr(db_session, "commit", Mock(side_effect=RuntimeError("Тестовый сбой")))
+    with pytest.raises(RuntimeError, match="Тестовый сбой"):
+        service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+            expected_revision=1, name="Не сохранять",
+        ))
+    assert s.item.name == "Стол" and s.inventory.revision == 1
+
+
+def test_revision_overflow_rolls_back_edit(db_session, inventory_scenario):
+    s = inventory_scenario
+    s.inventory.revision = MAX_REVISION
+    db_session.commit()
+    with pytest.raises(InvalidStateError):
+        service.update_item(db_session, s.owner, s.contract.id, s.item.id, ItemUpdate(
+            expected_revision=MAX_REVISION, name="Не менять",
+        ))
+    assert s.item.name == "Стол" and s.inventory.revision == MAX_REVISION

@@ -13,10 +13,14 @@ from app.modules.contracts.permissions import (
     require_contract_permission,
 )
 from app.modules.inventory import repository, revisions
-from app.modules.inventory.models import Inventory, InventoryRoom
+from app.modules.inventory.models import Inventory, InventoryItem, InventoryRoom
 from app.modules.inventory.repository import InventoryView
 from app.modules.inventory.schemas import (
     InventoryDetails,
+    ItemCreate,
+    ItemDetails,
+    ItemResult,
+    ItemUpdate,
     RevisionResult,
     RoomCreate,
     RoomDetails,
@@ -132,4 +136,53 @@ def delete_draft_room(
             db.delete(item)
         db.flush()
         db.delete(room)
+        return RevisionResult(inventory_revision=_save_revision(db, inventory))
+
+
+def get_item(db: Session, actor: User, contract_id: UUID, item_id: UUID) -> ItemResult:
+    actor_id = actor.id
+    _require_read(db, contract_id, actor_id)
+    result = repository.get_accessible_item(db, contract_id, actor_id, item_id)
+    if result is None:
+        raise NotFoundError("Предмет не найден")
+    view, item = result
+    _read_actions(view)
+    return ItemResult(
+        item=ItemDetails.model_validate(item), inventory_revision=view.inventory.revision,
+    )
+
+
+def add_item(
+    db: Session, actor: User, contract_id: UUID, room_id: UUID, data: ItemCreate,
+) -> ItemResult:
+    with _edit(db, actor, contract_id, data.expected_revision) as inventory:
+        room = repository.get_room_for_inventory(db, inventory.id, room_id, lock=True)
+        item = InventoryItem(
+            inventory_id=inventory.id, room_id=room.id, created_by_user_id=actor.id,
+            **data.model_dump(exclude={"expected_revision"}),
+        )
+        db.add(item)
+        revision = _save_revision(db, inventory)
+        return ItemResult(item=ItemDetails.model_validate(item), inventory_revision=revision)
+
+
+def update_item(
+    db: Session, actor: User, contract_id: UUID, item_id: UUID, data: ItemUpdate,
+) -> ItemResult:
+    with _edit(db, actor, contract_id, data.expected_revision) as inventory:
+        item = repository.get_item_for_inventory(db, inventory.id, item_id, lock=True)
+        changes = data.model_dump(exclude_unset=True, exclude={"expected_revision"})
+        for field, value in changes.items():
+            setattr(item, field, value)
+        revision = _save_revision(db, inventory)
+        return ItemResult(item=ItemDetails.model_validate(item), inventory_revision=revision)
+
+
+def delete_draft_item(
+    db: Session, actor: User, contract_id: UUID, item_id: UUID, expected_revision: int,
+) -> RevisionResult:
+    with _edit(db, actor, contract_id, expected_revision) as inventory:
+        item = repository.get_item_for_inventory(db, inventory.id, item_id, lock=True)
+        # На этапе Media API запрещаем удаление цели при наличии активных фото.
+        db.delete(item)
         return RevisionResult(inventory_revision=_save_revision(db, inventory))
