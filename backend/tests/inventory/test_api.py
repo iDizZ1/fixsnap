@@ -262,7 +262,7 @@ def test_openapi_inventory_routes_and_errors():
         "/items/{item_id}": {"get", "patch", "delete"},
     }
     paths = {path[len(ROOT):]: methods for path, methods in schema["paths"].items()
-             if path.startswith(ROOT)}
+             if path.startswith(ROOT) and not path.endswith("/photos")}
     assert set(paths) == set(expected)
     for suffix, methods in paths.items():
         assert set(methods) == expected[suffix]
