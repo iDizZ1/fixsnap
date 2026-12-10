@@ -17,6 +17,7 @@ EXPECTED_TABLES = {
     "inventories", "inventory_rooms", "inventory_items",
     "auth_challenges", "auth_sessions", "auth_rate_limits",
     "contract_invitations", "invitation_rate_limits",
+    "media_files", "media_uploads",
 }
 
 
