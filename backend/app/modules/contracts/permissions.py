@@ -68,10 +68,27 @@ class ContractPermission(StrEnum):
     LIST_INVITATIONS = "LIST_INVITATIONS"
     REVOKE_INVITATION = "REVOKE_INVITATION"
     REISSUE_INVITATION = "REISSUE_INVITATION"
+    SUBMIT_INVENTORY_FOR_REVIEW = "SUBMIT_INVENTORY_FOR_REVIEW"
+    RETURN_INVENTORY_TO_DRAFT = "RETURN_INVENTORY_TO_DRAFT"
+    CONFIRM_REVIEW_ITEM = "CONFIRM_REVIEW_ITEM"
+    DISPUTE_REVIEW_ITEM = "DISPUTE_REVIEW_ITEM"
+    ADD_REVIEW_ITEM = "ADD_REVIEW_ITEM"
+    CONFIRM_REVIEW_ROOM = "CONFIRM_REVIEW_ROOM"
+    RESOLVE_REVIEW_DISPUTE = "RESOLVE_REVIEW_DISPUTE"
 
 
 _MEMBER_ROLES = frozenset({ContractRole.OWNER, ContractRole.TENANT})
 _OWNER_ONLY = frozenset({ContractRole.OWNER})
+_TENANT_ONLY = frozenset({ContractRole.TENANT})
+_REVIEW_COMMAND_STATES = {
+    ContractPermission.SUBMIT_INVENTORY_FOR_REVIEW: InventoryStatus.DRAFT,
+    ContractPermission.RETURN_INVENTORY_TO_DRAFT: InventoryStatus.IN_REVIEW,
+    ContractPermission.CONFIRM_REVIEW_ITEM: InventoryStatus.IN_REVIEW,
+    ContractPermission.DISPUTE_REVIEW_ITEM: InventoryStatus.IN_REVIEW,
+    ContractPermission.ADD_REVIEW_ITEM: InventoryStatus.IN_REVIEW,
+    ContractPermission.CONFIRM_REVIEW_ROOM: InventoryStatus.IN_REVIEW,
+    ContractPermission.RESOLVE_REVIEW_DISPUTE: InventoryStatus.IN_REVIEW,
+}
 _ROLES = {
     ContractPermission.READ_CONTRACT: _MEMBER_ROLES,
     ContractPermission.READ_PARTICIPANTS: _MEMBER_ROLES,
@@ -83,6 +100,13 @@ _ROLES = {
     ContractPermission.LIST_INVITATIONS: _OWNER_ONLY,
     ContractPermission.REVOKE_INVITATION: _OWNER_ONLY,
     ContractPermission.REISSUE_INVITATION: _OWNER_ONLY,
+    ContractPermission.SUBMIT_INVENTORY_FOR_REVIEW: _OWNER_ONLY,
+    ContractPermission.RETURN_INVENTORY_TO_DRAFT: _OWNER_ONLY,
+    ContractPermission.CONFIRM_REVIEW_ITEM: _TENANT_ONLY,
+    ContractPermission.DISPUTE_REVIEW_ITEM: _TENANT_ONLY,
+    ContractPermission.ADD_REVIEW_ITEM: _TENANT_ONLY,
+    ContractPermission.CONFIRM_REVIEW_ROOM: _TENANT_ONLY,
+    ContractPermission.RESOLVE_REVIEW_DISPUTE: _OWNER_ONLY,
 }
 _DRAFT_ONLY = frozenset({
     ContractPermission.UPDATE_CONTRACT_TERMS,
@@ -123,6 +147,13 @@ def _check_permission(
         raise PermissionDeniedError()
     if permission in _DRAFT_ONLY and contract_status != ContractStatus.DRAFT:
         raise InvalidStateError("Действие доступно только для черновика договора")
+    if required_status := _REVIEW_COMMAND_STATES.get(permission):
+        if contract_status != ContractStatus.DRAFT:
+            raise InvalidStateError("Действие доступно только для черновика договора")
+        if inventory_status is None:
+            raise NotFoundError("Опись не найдена")
+        if inventory_status != required_status:
+            raise InvalidStateError("Действие недоступно в текущем состоянии описи")
     if permission in _INVENTORY_ACTIONS:
         if inventory_status is None:
             raise NotFoundError("Опись не найдена")

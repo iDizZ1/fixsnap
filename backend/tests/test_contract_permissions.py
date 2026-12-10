@@ -81,11 +81,26 @@ def test_allowed_actions_match_policy(role, status, inventory_status) -> None:
                 ContractPermission.REISSUE_INVITATION,
             })
             if inventory_status == InventoryStatus.DRAFT:
-                expected.add(ContractPermission.EDIT_INVENTORY)
+                expected.update({
+                    ContractPermission.EDIT_INVENTORY,
+                    ContractPermission.SUBMIT_INVENTORY_FOR_REVIEW,
+                })
+            elif inventory_status == InventoryStatus.IN_REVIEW:
+                expected.update({
+                    ContractPermission.RETURN_INVENTORY_TO_DRAFT,
+                    ContractPermission.RESOLVE_REVIEW_DISPUTE,
+                })
         if inventory_status is not None:
             expected.add(ContractPermission.READ_INVENTORY)
     elif inventory_status in {InventoryStatus.IN_REVIEW, InventoryStatus.LOCKED}:
         expected.add(ContractPermission.READ_INVENTORY)
+        if status == ContractStatus.DRAFT and inventory_status == InventoryStatus.IN_REVIEW:
+            expected.update({
+                ContractPermission.CONFIRM_REVIEW_ITEM,
+                ContractPermission.CONFIRM_REVIEW_ROOM,
+                ContractPermission.DISPUTE_REVIEW_ITEM,
+                ContractPermission.ADD_REVIEW_ITEM,
+            })
     assert set(get_allowed_actions(db, contract_id, actor_id)) == expected
     for action in ContractPermission:
         if action in expected:

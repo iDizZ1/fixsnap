@@ -17,6 +17,7 @@ from app.integrations.storage.exceptions import StorageError, StorageObjectNotFo
 from app.modules.media.config import KEY_PREFIX, MediaSettings
 from app.modules.media.enums import UploadState, WriteOutcome
 from app.modules.media.models import MediaFile, MediaUpload
+from app.modules.reviews.models import ReviewEvidence
 
 logger = logging.getLogger(__name__)
 _KEY = re.compile(re.escape(KEY_PREFIX) + r"[0-9a-f]{32}\.(?:jpg|png|webp)")
@@ -98,7 +99,12 @@ def _claim_filter(claim: Claim):
 def _verify_claim(factory: Callable[[], Session], claim: Claim) -> Result | None:
     with factory() as db:
         active = db.scalar(
-            select(select(MediaFile.id).where(MediaFile.storage_key == claim.storage_key).exists())
+            select(
+                select(MediaFile.id).where(MediaFile.storage_key == claim.storage_key).exists()
+                | select(ReviewEvidence.id).where(
+                    ReviewEvidence.storage_key == claim.storage_key,
+                ).exists(),
+            )
             .select_from(MediaUpload).where(*_claim_filter(claim)),
         )
     if active is None:

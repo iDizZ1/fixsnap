@@ -26,6 +26,7 @@ class MediaSettings(BaseSettings):
     room_max_photos: PositiveInt = 20
     item_max_photos: PositiveInt = 10
     contract_max_bytes: PositiveInt = 500 * 1024 * 1024
+    review_evidence_max_bytes: PositiveInt = 100 * 1024 * 1024
     user_max_pending: PositiveInt = 3
     contract_max_unsettled_bytes: PositiveInt = 100 * 1024 * 1024
     max_concurrent_uploads: PositiveInt = 4

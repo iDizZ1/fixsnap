@@ -83,7 +83,7 @@ StorageFactory = Annotated[Callable[[], StorageProvider], Depends(get_storage_fa
 
 
 @lru_cache
-def _upload_slots(size: int) -> BoundedSemaphore:
+def upload_slots(size: int) -> BoundedSemaphore:
     return BoundedSemaphore(size)
 
 
@@ -93,7 +93,7 @@ async def _upload(
 ) -> UploadResult:
     actor_id = actor.id
     await run_in_threadpool(service.check_target_read, db, actor_id, target)
-    slots = _upload_slots(settings.max_concurrent_uploads)
+    slots = upload_slots(settings.max_concurrent_uploads)
     if not slots.acquire(blocking=False):
         raise RateLimitedError(1)
     try:
@@ -169,6 +169,13 @@ def get_content(media_id: UUID, db: Db, actor: Actor, storage: StorageFactory) -
         mime, digest = photo.content_type, photo.sha256
     finally:
         db.rollback()
+    return open_photo_content(storage, media_id=media_id, key=key, size=size, mime=mime,
+                              digest=digest)
+
+
+def open_photo_content(
+    storage: StorageFactory, *, media_id: UUID, key: str, size: int, mime: str, digest: str,
+) -> PhotoContentResponse:
     try:
         stream = storage().open(key)
     except (StorageError, OSError):

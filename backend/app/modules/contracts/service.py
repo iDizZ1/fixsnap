@@ -37,6 +37,8 @@ from app.modules.inventory.enums import InventoryStatus
 from app.modules.inventory.models import Inventory
 from app.modules.properties import repository as property_repository
 from app.modules.properties.schemas import PropertySummary
+from app.modules.reviews import repository as review_repository
+from app.modules.reviews.service import is_review_ready
 from app.modules.users.models import User
 
 
@@ -58,7 +60,7 @@ def _require_view(db: Session, contract_id: UUID, actor_id: UUID) -> ContractVie
 
 
 def get_display_status(view: ContractView) -> ContractDisplayStatus:
-    """Проекция для интерфейса; готовность к подписанию появится позже."""
+    """Проекция состояния договора и текущего раунда согласования."""
     status = view.contract.lifecycle_status
     if status == ContractStatus.ACTIVE:
         return ContractDisplayStatus.ACTIVE
@@ -69,8 +71,16 @@ def get_display_status(view: ContractView) -> ContractDisplayStatus:
     if status == ContractStatus.CANCELLED:
         return ContractDisplayStatus.CANCELLED
     if view.inventory is not None and view.inventory.status != InventoryStatus.DRAFT:
-        # LOCKED сам по себе ещё не означает, что акт подготовлен или подписан.
+        if is_review_ready(view.review_facts, status, view.inventory.status):
+            return ContractDisplayStatus.READY_FOR_SIGNATURE
+        if view.inventory.status == InventoryStatus.IN_REVIEW and view.review_facts.has_disputed:
+            return ContractDisplayStatus.HAS_DISPUTES
         return ContractDisplayStatus.UNDER_REVIEW
+    if (
+        view.inventory is not None and view.review_facts.meets_submission_requirements
+        and not view.review_facts.has_open_round
+    ):
+        return ContractDisplayStatus.READY_FOR_REVIEW
     if view.has_items and not view.has_tenant:
         return ContractDisplayStatus.NO_TENANT
     return ContractDisplayStatus.DRAFT_INVENTORY
@@ -81,6 +91,11 @@ def _allowed_actions(view: ContractView) -> list[ContractPermission]:
     actions = set(get_allowed_actions_for_state(
         view.my_role, view.contract.lifecycle_status, inventory_status,
     ))
+    actions.difference_update(review_repository.REVIEW_ACTIONS)
+    if inventory_status is not None:
+        actions.update(review_repository.allowed_actions(
+            view.my_role, view.contract.lifecycle_status, inventory_status, view.review_facts,
+        ))
     # Договорные разрешения задают верхнюю границу, бизнес-условия сужают её.
     if inventory_status not in {None, InventoryStatus.DRAFT}:
         actions.discard(ContractPermission.UPDATE_CONTRACT_TERMS)
