@@ -50,6 +50,13 @@ _CONFLICT = {
     },
 }
 
+_DELETE_CONFLICT = {
+    409: {
+        "model": InventoryApiError,
+        "description": "Устаревшая ревизия, недопустимое состояние или MEDIA_TARGET_HAS_PHOTOS",
+    },
+}
+
 
 @router.get("", response_model=InventoryDetails)
 def get_inventory(contract_id: UUID, actor: CurrentUser, db: Database) -> InventoryDetails:
@@ -86,7 +93,7 @@ def update_room(
     return service.update_room(db, actor, contract_id, room_id, body)
 
 
-@router.delete("/rooms/{room_id}", response_model=RevisionResult, responses=_CONFLICT)
+@router.delete("/rooms/{room_id}", response_model=RevisionResult, responses=_DELETE_CONFLICT)
 def delete_room(
     contract_id: UUID, room_id: UUID, expected_revision: ExpectedRevision,
     actor: CurrentUser, db: Database,
@@ -123,7 +130,7 @@ def update_item(
     return service.update_item(db, actor, contract_id, item_id, body)
 
 
-@router.delete("/items/{item_id}", response_model=RevisionResult, responses=_CONFLICT)
+@router.delete("/items/{item_id}", response_model=RevisionResult, responses=_DELETE_CONFLICT)
 def delete_item(
     contract_id: UUID, item_id: UUID, expected_revision: ExpectedRevision,
     actor: CurrentUser, db: Database,

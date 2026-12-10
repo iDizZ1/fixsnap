@@ -29,6 +29,7 @@ from app.modules.inventory.schemas import (
     RoomSummary,
     RoomUpdate,
 )
+from app.modules.media.repository import require_no_photos
 from app.modules.users.models import User
 
 
@@ -132,7 +133,7 @@ def delete_draft_room(
     with _edit(db, actor, contract_id, expected_revision) as inventory:
         room = repository.get_room_for_inventory(db, inventory.id, room_id, lock=True)
         # FK предмета имеет RESTRICT. Удаляем детей до комнаты, без SQL CASCADE.
-        # На этапе Media API здесь нужна проверка активных фото обеих целей.
+        require_no_photos(db, room_id=room.id)
         for item in repository.list_room_items(db, inventory.id, room.id, lock=True):
             db.delete(item)
         db.flush()
@@ -184,7 +185,7 @@ def delete_draft_item(
 ) -> RevisionResult:
     with _edit(db, actor, contract_id, expected_revision) as inventory:
         item = repository.get_item_for_inventory(db, inventory.id, item_id, lock=True)
-        # На этапе Media API запрещаем удаление цели при наличии активных фото.
+        require_no_photos(db, item_id=item.id)
         db.delete(item)
         return RevisionResult(inventory_revision=_save_revision(db, inventory))
 
