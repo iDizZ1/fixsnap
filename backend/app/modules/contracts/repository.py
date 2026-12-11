@@ -14,6 +14,7 @@ from app.modules.inventory.models import Inventory, InventoryItem
 from app.modules.invitations.enums import InvitationStatus
 from app.modules.invitations.models import ContractInvitation
 from app.modules.properties.models import Property
+from app.modules.reviews.repository import ReviewFacts, fact_columns
 from app.modules.users.models import User
 
 
@@ -27,6 +28,7 @@ class ContractView:
     has_items: bool
     has_pending_invitation: bool
     has_expired_invitation: bool
+    review_facts: ReviewFacts
 
 
 def _accessible_query(
@@ -60,6 +62,7 @@ def _accessible_query(
     statement = (
         select(
             Contract, Property, Inventory, membership.role, has_tenant, has_items, pending, expired,
+            *fact_columns(),
         )
         .join(membership, membership.contract_id == Contract.id)
         .join(User, User.id == membership.user_id)
@@ -81,7 +84,7 @@ def get_accessible_contract(
         joinedload(Contract.participants).joinedload(ContractParticipant.user),
     )
     row = db.execute(statement).unique().one_or_none()
-    return ContractView(*row) if row is not None else None
+    return ContractView(*row[:8], ReviewFacts(*row[8:])) if row is not None else None
 
 
 def list_accessible_contracts(
@@ -101,7 +104,7 @@ def list_accessible_contracts(
         statement.order_by(Contract.created_at.desc(), Contract.id.desc())
         .limit(limit).offset(offset),
     )
-    return [ContractView(*row) for row in rows], total
+    return [ContractView(*row[:8], ReviewFacts(*row[8:])) for row in rows], total
 
 
 def lock_contract(db: Session, contract_id: UUID) -> Contract:

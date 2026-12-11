@@ -22,7 +22,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 from app.db.mixins import TimestampMixin, UUIDMixin
 from app.db.types import enum_type
-from app.modules.media.enums import PhotoSource, TargetKind, UploadState, WriteOutcome
+from app.modules.media.enums import (
+    PhotoSource,
+    TargetKind,
+    UploadContext,
+    UploadState,
+    WriteOutcome,
+)
 
 
 class MediaUpload(UUIDMixin, TimestampMixin, Base):
@@ -34,6 +40,16 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
         UniqueConstraint("storage_key"),
         UniqueConstraint("media_id"),
         UniqueConstraint("media_id", "storage_key"),
+        UniqueConstraint("media_id", "storage_key", "context", "review_id",
+                         name="uq_media_uploads_review_result"),
+        UniqueConstraint("media_id", "storage_key", "context", name="uq_media_uploads_context"),
+        CheckConstraint(
+            "(context = 'ORIGINAL' AND review_id IS NULL AND reserved_item_id IS NULL) OR "
+            "(context = 'REVIEW_DISPUTE' AND target_kind = 'ITEM' AND review_id IS NOT NULL AND "
+            "reserved_item_id IS NULL) OR (context = 'REVIEW_ADDITION' AND target_kind = 'ROOM' "
+            "AND review_id IS NOT NULL AND reserved_item_id IS NOT NULL)",
+            name="context_target",
+        ),
         Index("ix_media_uploads_state_lease", "state", "lease_until"),
         Index("ix_media_uploads_state_cleanup", "state", "next_cleanup_at"),
         Index("ix_media_uploads_contract_state", "contract_id", "state"),
@@ -55,6 +71,13 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
 
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     client_upload_id: Mapped[UUID]
+    context: Mapped[UploadContext] = mapped_column(
+        String(15), server_default=text("'ORIGINAL'"),
+    )
+    review_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("inventory_reviews.id", ondelete="RESTRICT"), index=True,
+    )
+    reserved_item_id: Mapped[UUID | None]
     target_kind: Mapped[TargetKind] = mapped_column(enum_type(TargetKind, name="target_kind"))
     target_id: Mapped[UUID]
     contract_id: Mapped[UUID] = mapped_column(ForeignKey("contracts.id", ondelete="RESTRICT"))
@@ -82,8 +105,11 @@ class MediaFile(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "media_files"
     __table_args__ = (
         UniqueConstraint("storage_key"),
+        CheckConstraint("upload_context = 'ORIGINAL'", name="original_context"),
         ForeignKeyConstraint(
-            ["id", "storage_key"], ["media_uploads.media_id", "media_uploads.storage_key"],
+            ["id", "storage_key", "upload_context"],
+            ["media_uploads.media_id", "media_uploads.storage_key", "media_uploads.context"],
+            name="fk_media_files_id_storage_key_media_uploads",
             ondelete="RESTRICT",
         ),
         Index("ix_media_files_room_received", "inventory_room_id", "received_at", "id"),
@@ -106,6 +132,7 @@ class MediaFile(UUIDMixin, TimestampMixin, Base):
             name="coordinate_pair"),
     )
 
+    upload_context: Mapped[str] = mapped_column(String(15), server_default=text("'ORIGINAL'"))
     inventory_room_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("inventory_rooms.id", ondelete="RESTRICT"),
     )

@@ -107,12 +107,10 @@ class UploadFields(BaseModel):
         return sha256(encoded.encode("utf-8")).hexdigest()
 
 
-class PhotoDetails(BaseModel):
+class PhotoMetadata(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    inventory_room_id: UUID | None
-    inventory_item_id: UUID | None
     uploaded_by_user_id: UUID
     content_type: str
     size_bytes: int
@@ -128,6 +126,11 @@ class PhotoDetails(BaseModel):
     @classmethod
     def normalize_timestamp(cls, value: datetime | None) -> datetime | None:
         return _to_utc(value) if value is not None else None
+
+
+class PhotoDetails(PhotoMetadata):
+    inventory_room_id: UUID | None
+    inventory_item_id: UUID | None
 
 
 class UploadResult(RevisionResult):

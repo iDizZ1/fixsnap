@@ -11,6 +11,12 @@ class TargetKind(StrEnum):
     ITEM = "ITEM"
 
 
+class UploadContext(StrEnum):
+    ORIGINAL = "ORIGINAL"
+    REVIEW_DISPUTE = "REVIEW_DISPUTE"
+    REVIEW_ADDITION = "REVIEW_ADDITION"
+
+
 class UploadState(StrEnum):
     PENDING = "PENDING"
     READY = "READY"

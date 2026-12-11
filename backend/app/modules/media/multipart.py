@@ -1,5 +1,6 @@
 """Ограниченный потоковый разбор одного файла и его метаданных."""
 
+from collections.abc import Mapping
 from typing import BinaryIO
 
 from anyio import fail_after
@@ -18,7 +19,12 @@ from app.modules.media.schemas import UploadFields
 
 
 class _Parts:
-    def __init__(self, file: BinaryIO, max_file_bytes: int) -> None:
+    def __init__(
+        self, file: BinaryIO, max_file_bytes: int, field_names: set[str],
+        text_limits: Mapping[str, int],
+    ) -> None:
+        self.field_names = field_names
+        self.text_limits = text_limits
         self.file = file
         self.max_file_bytes = max_file_bytes
         self.file_size = 0
@@ -65,7 +71,7 @@ class _Parts:
                     raise UnsupportedMediaError()
                 self.mime = declared
         elif (
-            self.name not in UploadFields.model_fields
+            self.name not in self.field_names
             or self.name in self.fields or b"filename" in params
         ):
             raise BusinessValidationError("Передано неизвестное или повторное поле multipart")
@@ -78,7 +84,7 @@ class _Parts:
                 raise MediaFileTooLargeError()
             self.file.write(data[start:end])
         else:
-            if len(self.part) + size > MAX_TEXT_PART_BYTES:
+            if len(self.part) + size > self.text_limits.get(self.name, MAX_TEXT_PART_BYTES):
                 raise MediaFileTooLargeError()
             self.part.extend(data[start:end])
 
@@ -105,9 +111,16 @@ class _Parts:
 async def read_upload(
     request: Request, file: BinaryIO, max_file_bytes: int, timeout: int,
 ) -> tuple[UploadFields, str | None]:
+    return await read_upload_fields(request, file, max_file_bytes, timeout, UploadFields, {})
+
+
+async def read_upload_fields[Fields: UploadFields](
+    request: Request, file: BinaryIO, max_file_bytes: int, timeout: int,
+    fields_model: type[Fields], text_limits: Mapping[str, int],
+) -> tuple[Fields, str | None]:
     max_body_bytes = max_file_bytes + MULTIPART_OVERHEAD
     received = 0
-    parts = _Parts(file, max_file_bytes)
+    parts = _Parts(file, max_file_bytes, set(fields_model.model_fields), text_limits)
     try:
         media_type, params = parse_options_header(request.headers.get("content-type", ""))
         if media_type.lower() != b"multipart/form-data":
@@ -133,7 +146,7 @@ async def read_upload(
             await run_in_threadpool(parser.finalize)
         if not parts.complete or not parts.file_seen:
             raise BusinessValidationError("Передайте один файл в поле file")
-        fields = UploadFields.model_validate(parts.fields)
+        fields = fields_model.model_validate(parts.fields)
         await run_in_threadpool(file.seek, 0)
         return fields, parts.mime
     except TimeoutError:

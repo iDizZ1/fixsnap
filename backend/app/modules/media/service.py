@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import BinaryIO
+from typing import BinaryIO, Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text
@@ -32,9 +32,10 @@ from app.integrations.storage.exceptions import (
 from app.integrations.storage.images import ImageInfo, prepare_image
 from app.modules.contracts.permissions import require_inventory_editable
 from app.modules.inventory import revisions
+from app.modules.inventory.models import Inventory
 from app.modules.media import repository
 from app.modules.media.config import KEY_PREFIX, MediaSettings
-from app.modules.media.enums import TargetKind, UploadState, WriteOutcome
+from app.modules.media.enums import TargetKind, UploadContext, UploadState, WriteOutcome
 from app.modules.media.exceptions import (
     MediaFileTooLargeError,
     MediaQuotaError,
@@ -48,6 +49,30 @@ from app.modules.media.schemas import DeleteResult, PhotoDetails, UploadFields, 
 logger = logging.getLogger(__name__)
 
 
+class UploadOperation[Photo, Locked, Result](Protocol):
+    actor_id: UUID
+    target: Target
+    fields: UploadFields
+
+    @property
+    def client_id(self) -> UUID: ...
+    def matches_target(self, entry: MediaUpload) -> bool: ...
+    def read_attempt(self, db: Session) -> tuple[MediaUpload | None, Photo | None]: ...
+    def require_new(self, db: Session) -> None: ...
+    def lock_inventory(self, db: Session) -> Inventory: ...
+    def lock_target(self, db: Session, inventory: Inventory) -> Locked: ...
+    def check_quota(
+        self, db: Session, inventory_id: UUID, size: int, settings: MediaSettings,
+    ) -> None: ...
+    def fingerprint(self, digest: str) -> str: ...
+    def reservation_fields(self) -> dict: ...
+    def attach(
+        self, db: Session, inventory: Inventory, locked: Locked,
+        entry: MediaUpload, data: dict,
+    ) -> Photo: ...
+    def result(self, entry: MediaUpload, photo: Photo | None) -> Result: ...
+
+
 @dataclass(frozen=True, slots=True)
 class UploadRequest:
     actor_id: UUID
@@ -59,8 +84,57 @@ class UploadRequest:
         return self.fields.client_upload_id
 
     def matches_target(self, entry: MediaUpload) -> bool:
-        return (entry.contract_id, entry.target_kind, entry.target_id) == (
-            self.target.contract_id, self.target.kind, self.target.id,
+        return (entry.context, entry.contract_id, entry.target_kind, entry.target_id) == (
+            UploadContext.ORIGINAL, self.target.contract_id, self.target.kind, self.target.id,
+        )
+
+    def read_attempt(self, db: Session) -> tuple[MediaUpload | None, MediaFile | None]:
+        return repository.read_attempt(db, self.actor_id, self.target, self.client_id)
+
+    def require_new(self, db: Session) -> None:
+        require_inventory_editable(db, self.target.contract_id, self.actor_id)
+
+    def lock_inventory(self, db: Session) -> Inventory:
+        return revisions.lock_editable_inventory(db, self.target.contract_id, self.actor_id)
+
+    def lock_target(self, db: Session, inventory: Inventory) -> None:
+        self.target.lock(db, inventory.id)
+
+    def check_quota(
+        self, db: Session, inventory_id: UUID, size: int, settings: MediaSettings,
+    ) -> None:
+        count, used = repository.quota_usage(db, self.target, inventory_id)
+        max_count = (
+            settings.room_max_photos if self.target.kind == TargetKind.ROOM
+            else settings.item_max_photos
+        )
+        if count >= max_count or used + size > settings.contract_max_bytes:
+            raise MediaQuotaError()
+
+    def fingerprint(self, digest: str) -> str:
+        return self.fields.fingerprint(
+            self.target.contract_id, self.target.kind, self.target.id, digest,
+        )
+
+    def reservation_fields(self) -> dict:
+        return {}
+
+    def attach(
+        self, db: Session, inventory: Inventory, locked: None, entry: MediaUpload, data: dict,
+    ) -> MediaFile:
+        photo = MediaFile(
+            inventory_room_id=self.target.id if self.target.kind == TargetKind.ROOM else None,
+            inventory_item_id=self.target.id if self.target.kind == TargetKind.ITEM else None,
+            **data,
+        )
+        db.add(photo)
+        return photo
+
+    def result(self, entry: MediaUpload, photo: MediaFile | None) -> UploadResult:
+        if photo is None:
+            raise NotFoundError()
+        return UploadResult(
+            photo=PhotoDetails.model_validate(photo), inventory_revision=entry.result_revision,
         )
 
 
@@ -78,29 +152,51 @@ def check_target_read(db: Session, actor_id: UUID, target: Target) -> None:
         db.rollback()
 
 
-def _check_attempt(request: UploadRequest, entry: MediaUpload) -> None:
+def _check_attempt(request: UploadOperation, entry: MediaUpload) -> None:
     if not request.matches_target(entry) or entry.state in {
         UploadState.DELETED, UploadState.CLEANUP_PENDING,
     }:
         raise UploadConflictError()
 
 
-def _preflight(db: Session, request: UploadRequest) -> None:
+def _attempt_after_rejected_command(db: Session, request: UploadOperation) -> bool:
+    """После отказа новой команды проверяет журнал с актуальными правами чтения."""
+    db.rollback()
     try:
-        entry, _ = repository.read_attempt(db, request.actor_id, request.target, request.client_id)
+        entry, _ = request.read_attempt(db)
         if entry is None:
-            require_inventory_editable(db, request.target.contract_id, request.actor_id)
+            return False
+        _check_attempt(request, entry)
+        return True
+    finally:
+        db.rollback()
+
+
+def _preflight(db: Session, request: UploadOperation) -> None:
+    from app.core.exceptions import AppError
+
+    try:
+        entry, _ = request.read_attempt(db)
+        if entry is None:
+            try:
+                request.require_new(db)
+            except AppError as error:
+                # Конкурентный запрос мог завершиться после первого чтения журнала.
+                if error.status_code not in (403, 404, 409):
+                    raise
+                if not _attempt_after_rejected_command(db, request):
+                    raise
         else:
             _check_attempt(request, entry)
     finally:
         db.rollback()
 
 
-def _replay(db: Session, request: UploadRequest, request_hash: str) -> UploadResult | None:
+def _replay[Photo, Locked, Result](
+    db: Session, request: UploadOperation[Photo, Locked, Result], request_hash: str,
+) -> Result | None:
     try:
-        entry, photo = repository.read_attempt(
-            db, request.actor_id, request.target, request.client_id,
-        )
+        entry, photo = request.read_attempt(db)
         if entry is None:
             return None
         _check_attempt(request, entry)
@@ -108,24 +204,9 @@ def _replay(db: Session, request: UploadRequest, request_hash: str) -> UploadRes
             raise UploadConflictError()
         if entry.state == UploadState.PENDING:
             raise UploadInProgressError()
-        if photo is None:
-            raise NotFoundError()
-        return UploadResult(
-            photo=PhotoDetails.model_validate(photo), inventory_revision=entry.result_revision,
-        )
+        return request.result(entry, photo)
     finally:
         db.rollback()
-
-
-def _check_active_quota(
-    db: Session, target: Target, inventory_id: UUID, size: int, settings: MediaSettings,
-) -> None:
-    count, used = repository.quota_usage(db, target, inventory_id)
-    max_count = (
-        settings.room_max_photos if target.kind == TargetKind.ROOM else settings.item_max_photos
-    )
-    if count >= max_count or used + size > settings.contract_max_bytes:
-        raise MediaQuotaError()
 
 
 def _commit_reservation(db: Session, reservation: Reservation) -> None:
@@ -146,21 +227,32 @@ def _commit_reservation(db: Session, reservation: Reservation) -> None:
 
 
 def _reserve(
-    db: Session, request: UploadRequest, request_hash: str, info: ImageInfo,
+    db: Session, request: UploadOperation, request_hash: str, info: ImageInfo,
     settings: MediaSettings,
 ) -> Reservation | None:
+    from app.core.exceptions import AppError
+
     target = request.target
     try:
-        inventory = revisions.lock_editable_inventory(db, target.contract_id, request.actor_id)
+        try:
+            inventory = request.lock_inventory(db)
+        except AppError as error:
+            # Повтор READY не требует права новой мутации (например, после LOCKED).
+            if error.status_code not in (403, 404, 409):
+                raise
+            if not _attempt_after_rejected_command(db, request):
+                raise
+            return None
         # Выделенное пространство ключей, порядок после Contract → Inventory → User.
         db.execute(text("SELECT pg_advisory_xact_lock(146633557, hashtext(:actor))"),
                    {"actor": str(request.actor_id)})
-        target.lock(db, inventory.id)
+        # Сначала журнал: проверки ревизии и статуса цели относятся к новой записи.
         if repository.get_attempt(db, request.actor_id, request.client_id, lock=True):
             db.rollback()
             return None
+        request.lock_target(db, inventory)
         revisions.check_inventory_revision(inventory, request.fields.expected_revision)
-        _check_active_quota(db, target, inventory.id, info.size_bytes, settings)
+        request.check_quota(db, inventory.id, info.size_bytes, settings)
         if (
             repository.pending_for_actor(db, request.actor_id) >= settings.user_max_pending
             or repository.unsettled_bytes(db, target.contract_id) + info.size_bytes
@@ -173,6 +265,7 @@ def _reserve(
             target_kind=target.kind, target_id=target.id, contract_id=target.contract_id,
             request_hash=request_hash, storage_key=reservation.key, media_id=uuid4(),
             state=UploadState.PENDING, reserved_size_bytes=info.size_bytes,
+            **request.reservation_fields(),
             expected_sha256=info.sha256, write_outcome=WriteOutcome.UNCONFIRMED,
             attempt_token=reservation.token, lease_until=(
                 db.scalar(select(func.clock_timestamp()))
@@ -251,15 +344,13 @@ def _write(
         raise ServiceUnavailableError()
 
 
-def _finalize(
-    db: Session, request: UploadRequest, reservation: Reservation, info: ImageInfo,
-    settings: MediaSettings, request_hash: str,
-) -> UploadResult:
-    target = request.target
-    inventory = revisions.lock_inventory_for_edit(
-        db, target.contract_id, request.actor_id, request.fields.expected_revision,
-    )
-    target.lock(db, inventory.id)
+def _finalize[Photo, Locked, Result](
+    db: Session, request: UploadOperation[Photo, Locked, Result], reservation: Reservation,
+    info: ImageInfo, settings: MediaSettings, request_hash: str,
+) -> Result:
+    inventory = request.lock_inventory(db)
+    revisions.check_inventory_revision(inventory, request.fields.expected_revision)
+    locked = request.lock_target(db, inventory)
     entry = repository.get_attempt(db, request.actor_id, request.client_id, lock=True)
     now = db.scalar(select(func.clock_timestamp()))
     if (
@@ -270,27 +361,26 @@ def _finalize(
         or entry.request_hash != request_hash
     ):
         raise UploadConflictError()
-    _check_active_quota(db, target, inventory.id, info.size_bytes, settings)
-    if repository.unsettled_bytes(db, target.contract_id) > settings.contract_max_unsettled_bytes:
+    request.check_quota(db, inventory.id, info.size_bytes, settings)
+    unsettled = repository.unsettled_bytes(db, request.target.contract_id)
+    if unsettled > settings.contract_max_unsettled_bytes:
         raise MediaQuotaError()
 
-    photo = MediaFile(
-        id=entry.media_id, storage_key=entry.storage_key, uploaded_by_user_id=request.actor_id,
-        inventory_room_id=target.id if target.kind == TargetKind.ROOM else None,
-        inventory_item_id=target.id if target.kind == TargetKind.ITEM else None,
-        content_type=info.content_type, size_bytes=info.size_bytes, sha256=info.sha256,
-        width=info.width, height=info.height, received_at=now,
-        **request.fields.model_dump(exclude={"client_upload_id", "expected_revision"}),
-    )
-    db.add(photo)
+    metadata = request.fields.model_dump(include={
+        "source", "captured_at", "angle_key", "latitude", "longitude",
+    })
+    photo = request.attach(db, inventory, locked, entry, {
+        "id": entry.media_id, "storage_key": entry.storage_key,
+        "uploaded_by_user_id": request.actor_id, "content_type": info.content_type,
+        "size_bytes": info.size_bytes, "sha256": info.sha256,
+        "width": info.width, "height": info.height, "received_at": now, **metadata,
+    })
     entry.state = UploadState.READY
     entry.write_outcome = WriteOutcome.CONFIRMED
     entry.result_revision = revisions.bump_inventory_revision(inventory)
     entry.lease_until = None
     db.flush()
-    result = UploadResult(
-        photo=PhotoDetails.model_validate(photo), inventory_revision=entry.result_revision,
-    )
+    result = request.result(entry, photo)
     try:
         db.commit()
     except SQLAlchemyError:
@@ -307,19 +397,18 @@ def _finalize(
     return result
 
 
-def upload(
-    db: Session, request: UploadRequest, source: BinaryIO, declared_mime: str | None,
+def upload[Photo, Locked, Result](
+    db: Session, request: UploadOperation[Photo, Locked, Result], source: BinaryIO,
+    declared_mime: str | None,
     media_settings: MediaSettings, storage_settings: StorageSettings,
     storage_provider: Callable[[], StorageProvider],
-) -> UploadResult:
+) -> Result:
     _preflight(db, request)
     try:
         with prepare_image(source, storage_settings, declared_content_type=declared_mime) as (
             info, prepared,
         ):
-            request_hash = request.fields.fingerprint(
-                request.target.contract_id, request.target.kind, request.target.id, info.sha256,
-            )
+            request_hash = request.fingerprint(info.sha256)
             replay = _replay(db, request, request_hash)
             if replay is not None:
                 return replay

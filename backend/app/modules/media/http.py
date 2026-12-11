@@ -23,7 +23,8 @@ from app.modules.media.config import CACHE_CONTROL
 logger = logging.getLogger(__name__)
 _MEDIA_PATH = re.compile(
     r"/api/v1/(?:media/[^/]+(?:/content)?|"
-    r"contracts/[^/]+/inventory/(?:rooms|items)/[^/]+/photos)/?"
+    r"contracts/[^/]+/inventory/(?:rooms|items)/[^/]+/photos|"
+    r"contracts/[^/]+/inventory/(?:review|reviews)(?:/[^/]+)*|review-evidence/[^/]+/content)/?"
 )
 
 
@@ -52,7 +53,7 @@ class MediaResponseMiddleware:
         except Exception as error:
             if started:
                 raise
-            logger.warning("Сбой запроса Media до начала ответа: %s", type(error).__name__)
+            logger.warning("Сбой приватного запроса до начала ответа: %s", type(error).__name__)
             if isinstance(error, SQLAlchemyError):
                 response = error_response(503, "SERVICE_UNAVAILABLE", "Сервис временно недоступен")
             else:
