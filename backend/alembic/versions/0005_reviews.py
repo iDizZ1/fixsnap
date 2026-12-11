@@ -254,6 +254,18 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Не оставляем IN_REVIEW без раунда. Откат выполнять с остановленными writers.
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM inventory_reviews WHERE state = 'OPEN')
+               OR EXISTS (SELECT 1 FROM inventories WHERE status = 'IN_REVIEW') THEN
+                RAISE EXCEPTION 'Cannot downgrade reviews while an inventory review is active'
+                    USING ERRCODE = '55000';
+            END IF;
+        END;
+        $$;
+    """)
     op.drop_table("review_evidence_files")
     op.execute("DELETE FROM media_uploads WHERE context <> 'ORIGINAL'")
     op.drop_constraint(

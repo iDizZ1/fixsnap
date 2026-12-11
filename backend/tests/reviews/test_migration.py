@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from alembic.config import Config
 from sqlalchemy import MetaData, Table, inspect, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.schema import CreateSchema
 
 from alembic import command
@@ -142,6 +142,30 @@ def test_upgrade_and_downgrade_preserve_original_media(postgres_engine):
                 **{**evidence_values, "storage_key": review_key, "uploaded_by_user_id": tenant},
                 item_review_id=position_id, review_id=review_id, context="REVIEW_DISPUTE",
             )
+
+            # Сначала открытый раунд, затем IN_REVIEW без открытого раунда:
+            # оба состояния запрещают разрушительный откат до удаления таблиц.
+            with pytest.raises(DBAPIError) as error, connection.begin_nested():
+                command.downgrade(config, "0004_media")
+            assert error.value.orig.sqlstate == "55000"
+            assert connection.scalar(select(reviews.c.state)) == "OPEN"
+            assert connection.scalar(select(evidence.c.id)) == review_photo_id
+
+            connection.execute(reviews.update().where(reviews.c.id == review_id).values(
+                state="RETURNED", returned_by_user_id=owner, returned_at=now,
+                return_reason="Подготовка к откату",
+            ))
+            inventories = Table("inventories", after, autoload_with=connection)
+            connection.execute(inventories.update().where(inventories.c.id == inventory).values(
+                status="IN_REVIEW",
+            ))
+            with pytest.raises(DBAPIError) as error, connection.begin_nested():
+                command.downgrade(config, "0004_media")
+            assert error.value.orig.sqlstate == "55000"
+            assert connection.scalar(select(evidence.c.id)) == review_photo_id
+            connection.execute(inventories.update().where(inventories.c.id == inventory).values(
+                status="DRAFT",
+            ))
 
             command.downgrade(config, "0004_media")
             assert set(inspect(connection).get_table_names()) == old_tables

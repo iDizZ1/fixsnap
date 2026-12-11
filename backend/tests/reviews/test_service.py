@@ -63,6 +63,15 @@ def test_empty_rooms_are_ready(db_session, scenario, ready):
     read = service.read_current(db, scenario.tenant.id, scenario.contract.id)
     assert read.review_ready and read.progress.total == 0
     assert len(read.rooms) == 2
+    snapshot = service.read_round(
+        db, scenario.tenant.id, scenario.contract.id, submitted.review_id,
+    )
+    assert not snapshot.items
+    assert {room["room_id"] for room in snapshot.rooms_snapshot} == {
+        str(scenario.room.id), str(scenario.other_room.id),
+    }
+    assert all(room["name"] and len(room["photos"]) == 1 for room in snapshot.rooms_snapshot)
+    assert all(len(room["photos"][0]["sha256"]) == 64 for room in snapshot.rooms_snapshot)
     with pytest.raises(InvalidStateError):
         service.confirm_room(
             db, scenario.tenant.id, scenario.contract.id, scenario.room.id,

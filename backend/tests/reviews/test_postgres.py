@@ -10,6 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.exceptions import AppError, ServiceUnavailableError
+from app.modules.inventory.enums import InventoryStatus
 from app.modules.inventory.models import Inventory
 from app.modules.inventory.schemas import InventoryCommand
 from app.modules.media.cleanup import Result, run_batch
@@ -20,7 +21,13 @@ from app.modules.media.service import delete_photo, upload
 from app.modules.reviews import service
 from app.modules.reviews.evidence import ReviewUpload
 from app.modules.reviews.models import InventoryReview, ItemReview, ReviewEvidence
-from app.modules.reviews.schemas import DisputeFields, ResolveCommand, ReturnCommand, RoundCommand
+from app.modules.reviews.schemas import (
+    AdditionFields,
+    DisputeFields,
+    ResolveCommand,
+    ReturnCommand,
+    RoundCommand,
+)
 from tests.inventory.helpers import make_scenario
 from tests.media.helpers import jpeg
 from tests.reviews.helpers import prepare
@@ -168,6 +175,81 @@ def test_exact_retry_and_room_confirmation_race(
             MediaUpload.client_upload_id == command.client_id,
         )) == UploadState.CLEANUP_PENDING
     assert len(storage.put_keys) == 3
+
+
+@pytest.mark.parametrize("pause_at", ["require_new", "lock_inventory"])
+@pytest.mark.parametrize("kind", ["dispute", "addition"])
+@pytest.mark.parametrize("after", ["same", "locked", "different", "returned"])
+def test_retry_after_initial_lookup_miss(
+    concurrent_auth_engine, storage, storage_settings, media_settings, monkeypatch,
+    pause_at, kind, after,
+):
+    engine = concurrent_auth_engine
+    ids, result = _committed_round(engine, storage, storage_settings, media_settings)
+    owner, tenant, contract, inventory_id, item, _, room = ids
+    if kind == "dispute":
+        command = _request(tenant, contract, item, result)
+    else:
+        command = ReviewUpload(tenant, Target(contract, TargetKind.ROOM, room), AdditionFields(
+            review_id=result.review_id, expected_revision=result.inventory_revision,
+            client_upload_id=uuid4(), source="CAMERA", name="Светильник", condition="GOOD",
+            comment="Пропущенный предмет",
+        ))
+    retry = ReviewUpload(command.actor_id, command.target, command.fields.model_copy(
+        update={"comment": "Другая позиция"} if after == "different" else {},
+    ))
+    reached, release = Event(), Event()
+    original = getattr(ReviewUpload, pause_at)
+
+    def pause(self, db):
+        if self is retry:
+            reached.set()
+            assert release.wait(10)
+        return original(self, db)
+
+    monkeypatch.setattr(ReviewUpload, pause_at, pause)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = pool.submit(_upload, engine, retry, storage, storage_settings, media_settings)
+        try:
+            assert reached.wait(10)
+            winner = pool.submit(
+                _upload, engine, command, storage, storage_settings, media_settings,
+            ).result(10)
+            assert winner.inventory_revision == result.inventory_revision + 1
+            if after == "locked":
+                # Имитация этапа 6: новая мутация запрещена, чтение ещё доступно.
+                with Session(engine) as db:
+                    inventory = db.get(Inventory, inventory_id, with_for_update=True)
+                    inventory.status = InventoryStatus.LOCKED
+                    inventory.locked_at = datetime.now(UTC)
+                    db.commit()
+            elif after == "returned":
+                with Session(engine) as db:
+                    service.return_to_draft(db, owner, contract, ReturnCommand(
+                        review_id=result.review_id, expected_revision=winner.inventory_revision,
+                        reason="Вернуть на доработку",
+                    ))
+        finally:
+            release.set()
+        replay = pending.result(10)
+    if after == "different":
+        assert replay == "MEDIA_UPLOAD_CONFLICT"
+    elif after == "returned":
+        assert replay == "PERMISSION_DENIED"
+    else:
+        assert replay == winner
+    with Session(engine) as db:
+        expected = winner.inventory_revision + int(after == "returned")
+        assert db.get(Inventory, inventory_id).revision == expected
+        assert db.scalar(select(func.count()).select_from(ReviewEvidence)) == 1
+        entry = db.scalar(select(MediaUpload).where(
+            MediaUpload.actor_id == tenant, MediaUpload.client_upload_id == command.client_id,
+        ))
+        assert entry.state == UploadState.READY
+        assert entry.media_id == winner.evidence.id
+        assert entry.result_revision == winner.inventory_revision
+    assert len(storage.put_keys) == 3
+    assert not storage.delete_keys
 
 
 @pytest.mark.parametrize("competitor", ["submit", "delete_photo"])

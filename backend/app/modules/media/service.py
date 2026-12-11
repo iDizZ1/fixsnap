@@ -159,11 +159,33 @@ def _check_attempt(request: UploadOperation, entry: MediaUpload) -> None:
         raise UploadConflictError()
 
 
-def _preflight(db: Session, request: UploadOperation) -> None:
+def _attempt_after_rejected_command(db: Session, request: UploadOperation) -> bool:
+    """После отказа новой команды проверяет журнал с актуальными правами чтения."""
+    db.rollback()
     try:
         entry, _ = request.read_attempt(db)
         if entry is None:
-            request.require_new(db)
+            return False
+        _check_attempt(request, entry)
+        return True
+    finally:
+        db.rollback()
+
+
+def _preflight(db: Session, request: UploadOperation) -> None:
+    from app.core.exceptions import AppError
+
+    try:
+        entry, _ = request.read_attempt(db)
+        if entry is None:
+            try:
+                request.require_new(db)
+            except AppError as error:
+                # Конкурентный запрос мог завершиться после первого чтения журнала.
+                if error.status_code not in (403, 404, 409):
+                    raise
+                if not _attempt_after_rejected_command(db, request):
+                    raise
         else:
             _check_attempt(request, entry)
     finally:
@@ -208,16 +230,27 @@ def _reserve(
     db: Session, request: UploadOperation, request_hash: str, info: ImageInfo,
     settings: MediaSettings,
 ) -> Reservation | None:
+    from app.core.exceptions import AppError
+
     target = request.target
     try:
-        inventory = request.lock_inventory(db)
+        try:
+            inventory = request.lock_inventory(db)
+        except AppError as error:
+            # Повтор READY не требует права новой мутации (например, после LOCKED).
+            if error.status_code not in (403, 404, 409):
+                raise
+            if not _attempt_after_rejected_command(db, request):
+                raise
+            return None
         # Выделенное пространство ключей, порядок после Contract → Inventory → User.
         db.execute(text("SELECT pg_advisory_xact_lock(146633557, hashtext(:actor))"),
                    {"actor": str(request.actor_id)})
-        request.lock_target(db, inventory)
+        # Сначала журнал: проверки ревизии и статуса цели относятся к новой записи.
         if repository.get_attempt(db, request.actor_id, request.client_id, lock=True):
             db.rollback()
             return None
+        request.lock_target(db, inventory)
         revisions.check_inventory_revision(inventory, request.fields.expected_revision)
         request.check_quota(db, inventory.id, info.size_bytes, settings)
         if (
