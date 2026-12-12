@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session, aliased
 
 from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.modules.acts.guards import active_signature_query
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract, ContractParticipant
 from app.modules.contracts.permissions import ContractPermission, get_allowed_actions_for_state
@@ -42,6 +43,7 @@ class ReviewFacts:
     can_confirm_room: bool
     can_add_item: bool
     inconsistent: bool
+    has_frozen_act: bool = False
 
     @property
     def active_participants(self) -> bool:
@@ -153,6 +155,7 @@ def fact_columns():
         confirmable.correlate(Inventory).exists(),
         addable.correlate(Inventory).exists(),
         or_(missing_positions.exists(), orphan_positions.exists(), missing_evidence.exists()),
+        active_signature_query(Inventory.contract_id).correlate(Inventory).exists(),
     )
 
 
@@ -166,6 +169,8 @@ def get_review_facts(db: Session, inventory_id: UUID) -> ReviewFacts:
 def allowed_actions(
     role: ContractRole, lifecycle: ContractStatus, status: InventoryStatus, facts: ReviewFacts,
 ) -> list[Permission]:
+    if facts.has_frozen_act:
+        return []
     allowed = get_allowed_actions_for_state(role, lifecycle, status)
     valid_round = facts.active_participants and facts.has_open_round and not facts.inconsistent
     eligible = {
