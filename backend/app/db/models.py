@@ -3,6 +3,7 @@
 Импортируем все модули до настройки связей ORM и запуска миграций.
 """
 
+from app.modules.acts import models as act_models
 from app.modules.auth import models as auth_models
 from app.modules.contracts import models as contract_models
 from app.modules.inventory import models as inventory_models
@@ -13,6 +14,7 @@ from app.modules.reviews import models as review_models
 from app.modules.users import models as user_models
 
 __all__ = [
+    "act_models",
     "auth_models",
     "contract_models",
     "inventory_models",

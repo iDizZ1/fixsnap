@@ -19,6 +19,7 @@ EXPECTED_TABLES = {
     "contract_invitations", "invitation_rate_limits",
     "media_files", "media_uploads",
     "inventory_reviews", "item_reviews", "review_evidence_files",
+    "acts", "act_revisions", "act_signature_challenges", "act_signatures",
 }
 
 
