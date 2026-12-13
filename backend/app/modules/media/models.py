@@ -43,11 +43,18 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
         UniqueConstraint("media_id", "storage_key", "context", "review_id",
                          name="uq_media_uploads_review_result"),
         UniqueConstraint("media_id", "storage_key", "context", name="uq_media_uploads_context"),
+        UniqueConstraint(
+            "media_id", "storage_key", "context", "maintenance_request_id",
+            name="uq_media_uploads_maintenance",
+        ),
         CheckConstraint(
-            "(context = 'ORIGINAL' AND review_id IS NULL AND reserved_item_id IS NULL) OR "
-            "(context = 'REVIEW_DISPUTE' AND target_kind = 'ITEM' AND review_id IS NOT NULL AND "
-            "reserved_item_id IS NULL) OR (context = 'REVIEW_ADDITION' AND target_kind = 'ROOM' "
-            "AND review_id IS NOT NULL AND reserved_item_id IS NOT NULL)",
+            "(maintenance_request_id IS NULL AND ((context = 'ORIGINAL' AND review_id IS NULL "
+            "AND reserved_item_id IS NULL) OR (context = 'REVIEW_DISPUTE' AND target_kind = "
+            "'ITEM' AND review_id IS NOT NULL AND reserved_item_id IS NULL) OR (context = "
+            "'REVIEW_ADDITION' AND target_kind = 'ROOM' AND review_id IS NOT NULL AND "
+            "reserved_item_id IS NOT NULL))) OR (context IN ('MAINT_BEFORE','MAINT_AFTER') AND "
+            "target_kind = 'ITEM' AND maintenance_request_id IS NOT NULL AND review_id IS NULL "
+            "AND reserved_item_id IS NULL)",
             name="context_target",
         ),
         Index("ix_media_uploads_state_lease", "state", "lease_until"),
@@ -77,6 +84,9 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
     review_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("inventory_reviews.id", ondelete="RESTRICT"), index=True,
     )
+    maintenance_request_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("maintenance_requests.id", ondelete="RESTRICT"), index=True,
+    )
     reserved_item_id: Mapped[UUID | None]
     target_kind: Mapped[TargetKind] = mapped_column(enum_type(TargetKind, name="target_kind"))
     target_id: Mapped[UUID]
@@ -85,6 +95,7 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
     storage_key: Mapped[str] = mapped_column(Text)
     media_id: Mapped[UUID]
     state: Mapped[UploadState] = mapped_column(enum_type(UploadState, name="state"))
+    # Для MAINT хранится версия заявки, для остальных контекстов — ревизия описи.
     result_revision: Mapped[int | None] = mapped_column(BigInteger)
     reserved_size_bytes: Mapped[int] = mapped_column(BigInteger)
     expected_sha256: Mapped[str] = mapped_column(String(64))

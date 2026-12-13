@@ -8,6 +8,7 @@ from app.modules.auth import models as auth_models
 from app.modules.contracts import models as contract_models
 from app.modules.inventory import models as inventory_models
 from app.modules.invitations import models as invitation_models
+from app.modules.maintenance import models as maintenance_models
 from app.modules.media import models as media_models
 from app.modules.properties import models as property_models
 from app.modules.reviews import models as review_models
@@ -19,6 +20,7 @@ __all__ = [
     "contract_models",
     "inventory_models",
     "invitation_models",
+    "maintenance_models",
     "media_models",
     "property_models",
     "review_models",
