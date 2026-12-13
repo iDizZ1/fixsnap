@@ -1,10 +1,10 @@
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 from uuid import UUID, uuid4
 
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.integrations.storage.local import LocalStorageProvider
 from app.modules.media.config import KEY_PREFIX
@@ -51,7 +51,7 @@ def add_attempt(
     outcome=WriteOutcome.UNCONFIRMED, due: datetime | None = None,
 ) -> MediaUpload:
     target = request.target
-    now = due or datetime.now(UTC)
+    now = due if due is not None else db.scalar(select(func.clock_timestamp()))
     digest = sha256(data).hexdigest()
     entry = MediaUpload(
         actor_id=request.actor_id, contract_id=target.contract_id, target_kind=target.kind,

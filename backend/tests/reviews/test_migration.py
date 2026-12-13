@@ -86,7 +86,13 @@ def test_upgrade_and_downgrade_preserve_original_media(postgres_engine):
             expected_upload = connection.execute(select(original_uploads)).one()
 
             command.upgrade(config, "0005_reviews")
-            command.check(config)
+            # Сравнение с актуальной ORM-схемой выполняет общая фикстура на head.
+            # Здесь проверяем конкретный исторический переход независимо от новых ревизий.
+            assert set(inspect(connection).get_table_names()) == old_tables | {
+                "inventory_reviews", "item_reviews", "review_evidence_files",
+            }
+            version = connection.exec_driver_sql("SELECT version_num FROM alembic_version")
+            assert version.scalar_one() == "0005_reviews"
             after = MetaData()
             reviews = Table("inventory_reviews", after, autoload_with=connection)
             positions = Table("item_reviews", after, autoload_with=connection)

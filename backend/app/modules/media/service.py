@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import BinaryIO, Protocol
 from uuid import UUID, uuid4
 
@@ -288,13 +288,17 @@ def _reserve(
         raise
 
 
-def _queue_cleanup(entry: MediaUpload, outcome: WriteOutcome, *, blocked: bool = False) -> None:
+def _queue_cleanup(
+    db: Session, entry: MediaUpload, outcome: WriteOutcome, *, blocked: bool = False,
+) -> None:
+    # Планирование и захват задач используют одни часы PostgreSQL.
+    due = None if blocked else db.scalar(select(func.clock_timestamp()))
     entry.state = UploadState.CLEANUP_PENDING
     entry.write_outcome = outcome
     entry.cleanup_blocked = blocked
     entry.cleanup_claim_id = None
     entry.lease_until = None
-    entry.next_cleanup_at = None if blocked else datetime.now(UTC)
+    entry.next_cleanup_at = due
 
 
 def _record_failure(
@@ -312,7 +316,7 @@ def _record_failure(
                 UploadState.PENDING, UploadState.CLEANUP_PENDING,
             }:
                 # READY после неопределённого commit нельзя переводить в очистку.
-                _queue_cleanup(entry, outcome, blocked=blocked or entry.cleanup_blocked)
+                _queue_cleanup(recovery, entry, outcome, blocked=blocked or entry.cleanup_blocked)
     except SQLAlchemyError:
         logger.warning("Не удалось отметить попытку %s для очистки", reservation.id)
 
@@ -459,7 +463,7 @@ def delete_photo(
             raise NotFoundError()
         entry = repository.get_journal_for_photo(db, photo)
         db.delete(photo)
-        _queue_cleanup(entry, WriteOutcome.CONFIRMED)
+        _queue_cleanup(db, entry, WriteOutcome.CONFIRMED)
         result = DeleteResult(id=media_id, inventory_revision=revisions.bump_inventory_revision(
             inventory,
         ))

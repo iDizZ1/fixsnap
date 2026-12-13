@@ -168,7 +168,9 @@ def test_finalization_rechecks_after_storage_io(
                     db.commit()
                 elif mutation == "expire":
                     entry = journal(db, request.client_id)
-                    entry.lease_until = datetime.now(UTC) - timedelta(seconds=1)
+                    entry.lease_until = (
+                        db.scalar(select(func.clock_timestamp())) - timedelta(seconds=1)
+                    )
                     db.commit()
                     assert run_batch(sessionmaker(engine), storage, media_settings, 1)[
                         Result.RECHECK

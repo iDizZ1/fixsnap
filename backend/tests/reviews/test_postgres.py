@@ -397,8 +397,9 @@ def test_historical_evidence_quota_and_cleanup_guard(
             select(MediaUpload).where(MediaUpload.client_upload_id == first.client_id),
         )
         original_key = journal.storage_key
+        due = db.scalar(select(func.clock_timestamp()))
         journal.state = UploadState.CLEANUP_PENDING
-        journal.next_cleanup_at = datetime.now(UTC)
+        journal.next_cleanup_at = due
         db.commit()
     result = run_batch(sessionmaker(engine), storage, media_settings, limit=10)
     assert result[Result.BLOCKED] == 1
