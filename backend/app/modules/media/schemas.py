@@ -33,26 +33,15 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError("Дата вне диапазона UTC") from None
 
 
-class UploadFields(BaseModel):
+class CommonUploadFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     client_upload_id: UUID
-    expected_revision: Revision
     source: PhotoSource
     captured_at: AwareDatetime | None = None
     angle_key: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = (
         None
     )
-    latitude: _LATITUDE | None = None
-    longitude: _LONGITUDE | None = None
-
-    @field_validator("expected_revision", mode="before")
-    @classmethod
-    def revision_from_form(cls, value: object) -> object:
-        if isinstance(value, str) and _REVISION_TEXT.fullmatch(value):
-            return int(value)
-        return value
-
     @field_validator("captured_at", mode="before")
     @classmethod
     def require_iso_timestamp(cls, value: object) -> object:
@@ -70,6 +59,19 @@ class UploadFields(BaseModel):
     def validate_angle(cls, value: str | None) -> str | None:
         if value is not None and any(category(char) in {"Cc", "Cs"} for char in value):
             raise ValueError("Управляющие символы недопустимы")
+        return value
+
+
+class UploadFields(CommonUploadFields):
+    expected_revision: Revision
+    latitude: _LATITUDE | None = None
+    longitude: _LONGITUDE | None = None
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def revision_from_form(cls, value: object) -> object:
+        if isinstance(value, str) and _REVISION_TEXT.fullmatch(value):
+            return int(value)
         return value
 
     @field_validator("latitude", "longitude")

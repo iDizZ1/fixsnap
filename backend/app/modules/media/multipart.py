@@ -15,7 +15,7 @@ from starlette.requests import ClientDisconnect
 from app.core.exceptions import BusinessValidationError
 from app.modules.media.config import EXTENSIONS, MAX_TEXT_PART_BYTES, MULTIPART_OVERHEAD
 from app.modules.media.exceptions import MediaFileTooLargeError, UnsupportedMediaError
-from app.modules.media.schemas import UploadFields
+from app.modules.media.schemas import CommonUploadFields, UploadFields
 
 
 class _Parts:
@@ -114,7 +114,7 @@ async def read_upload(
     return await read_upload_fields(request, file, max_file_bytes, timeout, UploadFields, {})
 
 
-async def read_upload_fields[Fields: UploadFields](
+async def read_upload_fields[Fields: CommonUploadFields](
     request: Request, file: BinaryIO, max_file_bytes: int, timeout: int,
     fields_model: type[Fields], text_limits: Mapping[str, int],
 ) -> tuple[Fields, str | None]:

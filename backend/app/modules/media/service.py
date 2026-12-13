@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import BinaryIO, Protocol
+from typing import BinaryIO, Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text
@@ -44,15 +44,31 @@ from app.modules.media.exceptions import (
 )
 from app.modules.media.models import MediaFile, MediaUpload
 from app.modules.media.repository import Target
-from app.modules.media.schemas import DeleteResult, PhotoDetails, UploadFields, UploadResult
+from app.modules.media.schemas import (
+    CommonUploadFields,
+    DeleteResult,
+    PhotoDetails,
+    UploadFields,
+    UploadResult,
+)
 
 logger = logging.getLogger(__name__)
+
+
+@runtime_checkable
+class TargetVersion[Locked, Photo](Protocol):
+    """Операции со своей версией цели вместо ревизии исходной описи."""
+
+    def check_version(self, inventory: Inventory, locked: Locked) -> None: ...
+    def advance_version(
+        self, db: Session, inventory: Inventory, locked: Locked, photo: Photo,
+    ) -> int: ...
 
 
 class UploadOperation[Photo, Locked, Result](Protocol):
     actor_id: UUID
     target: Target
-    fields: UploadFields
+    fields: CommonUploadFields
 
     @property
     def client_id(self) -> UUID: ...
@@ -226,6 +242,12 @@ def _commit_reservation(db: Session, reservation: Reservation) -> None:
             raise ServiceUnavailableError() from None
 
 
+def _check_original_revision(request: UploadOperation, inventory: Inventory) -> None:
+    if not isinstance(request.fields, UploadFields):
+        raise ServiceUnavailableError("Не настроена проверка версии загрузки")
+    revisions.check_inventory_revision(inventory, request.fields.expected_revision)
+
+
 def _reserve(
     db: Session, request: UploadOperation, request_hash: str, info: ImageInfo,
     settings: MediaSettings,
@@ -250,8 +272,11 @@ def _reserve(
         if repository.get_attempt(db, request.actor_id, request.client_id, lock=True):
             db.rollback()
             return None
-        request.lock_target(db, inventory)
-        revisions.check_inventory_revision(inventory, request.fields.expected_revision)
+        locked = request.lock_target(db, inventory)
+        if isinstance(request, TargetVersion):
+            request.check_version(inventory, locked)
+        else:
+            _check_original_revision(request, inventory)
         request.check_quota(db, inventory.id, info.size_bytes, settings)
         if (
             repository.pending_for_actor(db, request.actor_id) >= settings.user_max_pending
@@ -288,7 +313,7 @@ def _reserve(
         raise
 
 
-def _queue_cleanup(
+def queue_cleanup(
     db: Session, entry: MediaUpload, outcome: WriteOutcome, *, blocked: bool = False,
 ) -> None:
     # Планирование и захват задач используют одни часы PostgreSQL.
@@ -316,7 +341,7 @@ def _record_failure(
                 UploadState.PENDING, UploadState.CLEANUP_PENDING,
             }:
                 # READY после неопределённого commit нельзя переводить в очистку.
-                _queue_cleanup(recovery, entry, outcome, blocked=blocked or entry.cleanup_blocked)
+                queue_cleanup(recovery, entry, outcome, blocked=blocked or entry.cleanup_blocked)
     except SQLAlchemyError:
         logger.warning("Не удалось отметить попытку %s для очистки", reservation.id)
 
@@ -353,8 +378,12 @@ def _finalize[Photo, Locked, Result](
     info: ImageInfo, settings: MediaSettings, request_hash: str,
 ) -> Result:
     inventory = request.lock_inventory(db)
-    revisions.check_inventory_revision(inventory, request.fields.expected_revision)
+    # В прежних контекстах конфликт ревизии имеет приоритет перед ошибками цели.
+    if not isinstance(request, TargetVersion):
+        _check_original_revision(request, inventory)
     locked = request.lock_target(db, inventory)
+    if isinstance(request, TargetVersion):
+        request.check_version(inventory, locked)
     entry = repository.get_attempt(db, request.actor_id, request.client_id, lock=True)
     now = db.scalar(select(func.clock_timestamp()))
     if (
@@ -381,7 +410,11 @@ def _finalize[Photo, Locked, Result](
     })
     entry.state = UploadState.READY
     entry.write_outcome = WriteOutcome.CONFIRMED
-    entry.result_revision = revisions.bump_inventory_revision(inventory)
+    entry.result_revision = (
+        request.advance_version(db, inventory, locked, photo)
+        if isinstance(request, TargetVersion)
+        else revisions.bump_inventory_revision(inventory)
+    )
     entry.lease_until = None
     db.flush()
     result = request.result(entry, photo)
@@ -463,7 +496,7 @@ def delete_photo(
             raise NotFoundError()
         entry = repository.get_journal_for_photo(db, photo)
         db.delete(photo)
-        _queue_cleanup(db, entry, WriteOutcome.CONFIRMED)
+        queue_cleanup(db, entry, WriteOutcome.CONFIRMED)
         result = DeleteResult(id=media_id, inventory_revision=revisions.bump_inventory_revision(
             inventory,
         ))
