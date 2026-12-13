@@ -1,7 +1,5 @@
-from datetime import UTC, datetime
-
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, func, select
 
 from app.core.exceptions import InvalidStateError, NotFoundError, PermissionDeniedError
 from app.modules.contracts import service
@@ -105,6 +103,7 @@ def test_participant_list_is_member_scoped(db_session, contract_scenario):
     assert [(p.user_id, p.role) for p in owner_view.items] == [
         (s.owner.id, ContractRole.OWNER), (s.tenant.id, ContractRole.TENANT),
     ]
-    assert all(p.joined_at <= datetime.now(UTC) for p in owner_view.items)
+    now = db_session.scalar(select(func.clock_timestamp()))
+    assert all(p.joined_at <= now for p in owner_view.items)
     with pytest.raises(NotFoundError):
         service.get_contract_participants(db_session, s.outsider, s.draft.id)

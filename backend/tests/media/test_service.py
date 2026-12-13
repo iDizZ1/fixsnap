@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import timedelta
 from io import BytesIO
 
 import pytest
@@ -132,6 +133,57 @@ def test_unconfirmed_put_outcomes(
     assert results[Result.RECHECK] == int(fault == "409")
     assert storage.exists(key) is blocked
     assert storage.delete_keys == ([key] if fault == "409" else [])
+
+
+@pytest.mark.parametrize("operation", ["delete", "unknown_write"])
+def test_cleanup_schedule_uses_database_clock(
+    concurrent_auth_engine, committed_target, storage, storage_settings, media_settings,
+    monkeypatch, operation,
+):
+    actor_id, target, _ = committed_target
+    engine = concurrent_auth_engine
+    request = make_upload_request(actor_id, target)
+    with Session(engine) as db:
+        before = db.scalar(select(func.clock_timestamp()))
+        ahead = before + timedelta(days=1)
+
+    class AheadClock:
+        @staticmethod
+        def now(tz):
+            return ahead.astimezone(tz)
+
+    # Имитируем часы приложения, опережающие сервер БД на сутки.
+    monkeypatch.setattr(service, "datetime", AheadClock, raising=False)
+    with Session(engine) as db:
+        if operation == "delete":
+            result = service.upload(
+                db, request, BytesIO(jpeg()), None, media_settings, storage_settings,
+                lambda: storage,
+            )
+            service.delete_photo(db, actor_id, result.photo.id, result.inventory_revision)
+        else:
+            put = storage.put
+
+            def uncertain_put(*args, **kwargs):
+                put(*args, **kwargs)
+                raise StorageWriteOutcomeUnknownError()
+
+            monkeypatch.setattr(storage, "put", uncertain_put)
+            with pytest.raises(ServiceUnavailableError):
+                service.upload(
+                    db, request, BytesIO(jpeg()), None, media_settings, storage_settings,
+                    lambda: storage,
+                )
+        entry = journal(db, request.client_id)
+        now = db.scalar(select(func.clock_timestamp()))
+        assert entry.state == UploadState.CLEANUP_PENDING
+        assert before <= entry.next_cleanup_at <= now
+        key = entry.storage_key
+    result = run_batch(sessionmaker(engine), storage, media_settings, 1)
+    expected = Result.DELETED if operation == "delete" else Result.RECHECK
+    assert result[expected] == 1
+    assert storage.delete_keys == [key]
+    assert not storage.exists(key)
 
 
 def test_rollback_delete_preserves_active_bytes(

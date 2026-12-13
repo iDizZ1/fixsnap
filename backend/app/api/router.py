@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.health import router as health_router
+from app.modules.acts.router import router as acts_router
 from app.modules.auth.router import router as auth_router
 from app.modules.contracts.router import router as contracts_router
 from app.modules.inventory.router import router as inventory_router
@@ -20,3 +21,4 @@ api_router.include_router(inventory_router)
 api_router.include_router(invitations_router)
 api_router.include_router(media_router)
 api_router.include_router(reviews_router)
+api_router.include_router(acts_router)

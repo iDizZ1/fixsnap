@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from io import BytesIO
 from threading import Event
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.integrations.storage.exceptions import StorageUnavailableError
@@ -21,18 +22,24 @@ def cleanup_factory(concurrent_auth_engine):
     return sessionmaker(concurrent_auth_engine, expire_on_commit=False)
 
 
-def _attempt(factory, *, due=None, state=UploadState.PENDING, outcome=WriteOutcome.UNCONFIRMED):
+def _attempt(
+    factory, *, due_offset=timedelta(0), state=UploadState.PENDING,
+    outcome=WriteOutcome.UNCONFIRMED,
+):
     with factory.begin() as db:
         s = make_scenario(db)
         target = Target(s.contract.id, TargetKind.ROOM, s.room.id)
         request = make_upload_request(s.owner.id, target)
+        due = db.scalar(select(func.clock_timestamp())) + due_offset
         entry = add_attempt(db, request, jpeg(), due=due, state=state, outcome=outcome)
         return entry.id, entry.storage_key
 
 
 def _due_now(factory, attempt_id):
     with factory.begin() as db:
-        db.get(MediaUpload, attempt_id).next_cleanup_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.get(MediaUpload, attempt_id).next_cleanup_at = (
+            db.scalar(select(func.clock_timestamp())) - timedelta(seconds=1)
+        )
 
 
 def _save(storage, key, data):
@@ -59,7 +66,7 @@ def test_uncertain_put_rechecks_and_removes_late_verified_object(
     with factory() as db:
         entry = db.get(MediaUpload, attempt)
         assert entry.state == UploadState.CLEANUP_PENDING
-        assert entry.next_cleanup_at > datetime.now(UTC)
+        assert entry.next_cleanup_at > db.scalar(select(func.clock_timestamp()))
         assert entry.cleanup_attempts == 2
 
 
@@ -67,7 +74,7 @@ def test_expired_reservation_with_missing_outcome_leaves_late_object_for_review(
     cleanup_factory, storage, media_settings,
 ):
     factory = cleanup_factory
-    attempt, key = _attempt(factory, due=datetime.now(UTC) - timedelta(seconds=1))
+    attempt, key = _attempt(factory, due_offset=-timedelta(seconds=1))
     assert run_batch(factory, storage, media_settings, 1)[Result.RECHECK] == 1
 
     _save(storage, key, jpeg())
@@ -79,7 +86,7 @@ def test_expired_reservation_with_missing_outcome_leaves_late_object_for_review(
 
 def test_active_lease_is_untouched(cleanup_factory, storage, media_settings):
     factory = cleanup_factory
-    attempt, key = _attempt(factory, due=datetime.now(UTC) + timedelta(minutes=5))
+    attempt, key = _attempt(factory, due_offset=timedelta(minutes=5))
     _save(storage, key, jpeg())
     assert candidates(factory, 2) == []
     assert all(count == 0 for count in run_batch(factory, storage, media_settings, 1).values())
@@ -176,7 +183,9 @@ def test_stale_cleanup_claim_cannot_acknowledge_new_claim(cleanup_factory, media
     )
     first = cleanup._claim(factory, media_settings)
     with factory.begin() as db:
-        db.get(MediaUpload, attempt).lease_until = datetime.now(UTC) - timedelta(seconds=1)
+        db.get(MediaUpload, attempt).lease_until = (
+            db.scalar(select(func.clock_timestamp())) - timedelta(seconds=1)
+        )
     second = cleanup._claim(factory, media_settings)
     assert first.token != second.token
     assert not cleanup._finish(factory, first, Result.DELETED)
@@ -197,8 +206,9 @@ def test_cleanup_blocks_if_active_reference_exists(
         )
         entry = journal(db, request.client_id)
         # Имитируем нарушение согласованности в журнале, сохраняя активную ссылку.
+        due = db.scalar(select(func.clock_timestamp()))
         entry.state = UploadState.CLEANUP_PENDING
-        entry.next_cleanup_at = datetime.now(UTC)
+        entry.next_cleanup_at = due
         attempt, key = entry.id, entry.storage_key
         db.commit()
     assert run_batch(cleanup_factory, storage, media_settings, 1)[Result.BLOCKED] == 1

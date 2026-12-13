@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 _MEDIA_PATH = re.compile(
     r"/api/v1/(?:media/[^/]+(?:/content)?|"
     r"contracts/[^/]+/inventory/(?:rooms|items)/[^/]+/photos|"
-    r"contracts/[^/]+/inventory/(?:review|reviews)(?:/[^/]+)*|review-evidence/[^/]+/content)/?"
+    r"contracts/[^/]+/inventory/(?:review|reviews)(?:/[^/]+)*|"
+    r"contracts/[^/]+/acts(?:/[^/]+)*|review-evidence/[^/]+/content)/?"
 )
 
 

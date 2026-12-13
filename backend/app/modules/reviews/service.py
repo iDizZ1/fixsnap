@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import InvalidStateError, NotFoundError, ServiceUnavailableError
+from app.modules.acts.guards import require_review_mutable
 from app.modules.contracts.enums import ContractStatus
 from app.modules.inventory import revisions
 from app.modules.inventory.enums import InventoryStatus, ItemCondition
@@ -40,8 +41,9 @@ def _mutation(db: Session) -> Iterator[None]:
 def lock_review_inventory(
     db: Session, contract_id: UUID, actor_id: UUID, permission: Permission,
 ) -> Inventory:
-    # Точка проверки замороженной редакции акта в этапе 6 под тем же корневым lock.
-    return revisions.lock_inventory_for_action(db, contract_id, actor_id, permission)
+    inventory = revisions.lock_inventory_for_action(db, contract_id, actor_id, permission)
+    require_review_mutable(db, contract_id)
+    return inventory
 
 
 def get_review_progress(db: Session, inventory_id: UUID) -> ReviewFacts:
