@@ -58,6 +58,11 @@ def require_contract_role(
 
 
 class ContractPermission(StrEnum):
+    READ_MAINTENANCE = "READ_MAINTENANCE"
+    MANAGE_MAINTENANCE_DRAFT = "MANAGE_MAINTENANCE_DRAFT"
+    CANCEL_MAINTENANCE_DRAFT = "CANCEL_MAINTENANCE_DRAFT"
+    RESPOND_MAINTENANCE = "RESPOND_MAINTENANCE"
+    UPDATE_MAINTENANCE = "UPDATE_MAINTENANCE"
     READ_CONTRACT = "READ_CONTRACT"
     READ_PARTICIPANTS = "READ_PARTICIPANTS"
     UPDATE_CONTRACT_TERMS = "UPDATE_CONTRACT_TERMS"
@@ -90,6 +95,11 @@ _REVIEW_COMMAND_STATES = {
     ContractPermission.RESOLVE_REVIEW_DISPUTE: InventoryStatus.IN_REVIEW,
 }
 _ROLES = {
+    ContractPermission.READ_MAINTENANCE: _MEMBER_ROLES,
+    ContractPermission.MANAGE_MAINTENANCE_DRAFT: _TENANT_ONLY,
+    ContractPermission.CANCEL_MAINTENANCE_DRAFT: _TENANT_ONLY,
+    ContractPermission.RESPOND_MAINTENANCE: _OWNER_ONLY,
+    ContractPermission.UPDATE_MAINTENANCE: _MEMBER_ROLES,
     ContractPermission.READ_CONTRACT: _MEMBER_ROLES,
     ContractPermission.READ_PARTICIPANTS: _MEMBER_ROLES,
     ContractPermission.UPDATE_CONTRACT_TERMS: _OWNER_ONLY,
@@ -145,6 +155,19 @@ def _check_permission(
 ) -> None:
     if role not in _ROLES.get(permission, frozenset()):
         raise PermissionDeniedError()
+    if permission in {
+        ContractPermission.READ_MAINTENANCE, ContractPermission.CANCEL_MAINTENANCE_DRAFT,
+    }:
+        if contract_status not in {
+            ContractStatus.ACTIVE, ContractStatus.CHECKOUT, ContractStatus.ARCHIVED,
+        }:
+            raise InvalidStateError("Обслуживание недоступно до начала аренды")
+    if permission in {
+        ContractPermission.MANAGE_MAINTENANCE_DRAFT, ContractPermission.RESPOND_MAINTENANCE,
+        ContractPermission.UPDATE_MAINTENANCE,
+    }:
+        if contract_status != ContractStatus.ACTIVE or inventory_status != InventoryStatus.LOCKED:
+            raise InvalidStateError("Нужен действующий договор с зафиксированной описью")
     if permission in _DRAFT_ONLY and contract_status != ContractStatus.DRAFT:
         raise InvalidStateError("Действие доступно только для черновика договора")
     if required_status := _REVIEW_COMMAND_STATES.get(permission):
