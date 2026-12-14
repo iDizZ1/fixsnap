@@ -297,7 +297,23 @@ def test_openapi_has_media_paths_and_wire_contract():
     paths = create_app().openapi()["paths"]
     media_paths = {path: methods for path, methods in paths.items()
                    if path.startswith(f"{BASE}/media/") or path.endswith("/photos")}
-    assert len(media_paths) == 4
+    # Новый маршрут заявок имеет отдельную версию и обязательную фазу.
+    maintenance = media_paths.pop(
+        BASE + "/contracts/{contract_id}/maintenance/requests/{request_id}/photos",
+    )
+    assert set(maintenance) == {"post"}
+    operation = maintenance["post"]
+    assert operation["security"] == [{"HTTPBearer": []}]
+    schema = operation["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert set(schema["required"]) == {
+        "file", "client_upload_id", "expected_version", "phase", "source",
+    }
+    assert not schema["additionalProperties"]
+    assert set(media_paths) == {
+        BASE + "/contracts/{contract_id}/inventory/rooms/{room_id}/photos",
+        BASE + "/contracts/{contract_id}/inventory/items/{item_id}/photos",
+        BASE + "/media/{media_id}", BASE + "/media/{media_id}/content",
+    }
     assert sum(len(methods) for methods in media_paths.values()) == 7
     for path, methods in media_paths.items():
         for operation in methods.values():

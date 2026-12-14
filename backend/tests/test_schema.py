@@ -18,6 +18,7 @@ EXPECTED_TABLES = {
     "auth_challenges", "auth_sessions", "auth_rate_limits",
     "contract_invitations", "invitation_rate_limits",
     "media_files", "media_uploads",
+    "maintenance_requests", "maintenance_events", "maintenance_photos", "item_observations",
     "inventory_reviews", "item_reviews", "review_evidence_files",
     "acts", "act_revisions", "act_signature_challenges", "act_signatures",
 }

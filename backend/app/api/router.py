@@ -6,6 +6,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.contracts.router import router as contracts_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.invitations.router import router as invitations_router
+from app.modules.maintenance.router import router as maintenance_router
 from app.modules.media.router import router as media_router
 from app.modules.properties.router import router as properties_router
 from app.modules.reviews.router import router as reviews_router
@@ -22,3 +23,4 @@ api_router.include_router(invitations_router)
 api_router.include_router(media_router)
 api_router.include_router(reviews_router)
 api_router.include_router(acts_router)
+api_router.include_router(maintenance_router)

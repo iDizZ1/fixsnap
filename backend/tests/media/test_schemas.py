@@ -15,6 +15,8 @@ def fields():
 
 @pytest.mark.parametrize("invalid", [
     {"client_upload_id": "invalid"},
+    {"expected_version": "1"},
+    {"phase": "BEFORE"},
     {"expected_revision": "0"},
     {"expected_revision": str(MAX_REVISION + 1)},
     {"expected_revision": "1.0"},
