@@ -42,6 +42,7 @@ class CommonUploadFields(BaseModel):
     angle_key: Annotated[str, StringConstraints(strip_whitespace=True, max_length=64)] | None = (
         None
     )
+
     @field_validator("captured_at", mode="before")
     @classmethod
     def require_iso_timestamp(cls, value: object) -> object:

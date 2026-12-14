@@ -17,3 +17,8 @@ def active(db_session, scenario, ready_act, auth_settings):
     for actor in (scenario.owner, scenario.tenant):
         sign(db_session, actor.id, scenario.contract.id, ready_act.act, auth_settings)
     return scenario
+
+
+@pytest.fixture
+def assets(storage, storage_settings, media_settings):
+    return storage, storage_settings, media_settings

@@ -408,13 +408,13 @@ def _finalize[Photo, Locked, Result](
         "size_bytes": info.size_bytes, "sha256": info.sha256,
         "width": info.width, "height": info.height, "received_at": now, **metadata,
     })
-    entry.state = UploadState.READY
-    entry.write_outcome = WriteOutcome.CONFIRMED
     entry.result_revision = (
         request.advance_version(db, inventory, locked, photo)
         if isinstance(request, TargetVersion)
         else revisions.bump_inventory_revision(inventory)
     )
+    entry.state = UploadState.READY
+    entry.write_outcome = WriteOutcome.CONFIRMED
     entry.lease_until = None
     db.flush()
     result = request.result(entry, photo)
