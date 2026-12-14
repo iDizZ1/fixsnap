@@ -94,6 +94,12 @@ def record(db: Session, ticket: Ticket, actor: UUID, event_type: EventType,
             event_id=event.id, reported_by_user_id=actor, kind=ObservationKind.ISSUE_REPORTED,
             condition=ticket.reported_condition, note=ticket.description, observed_at=now,
         ))
+    elif event_type == EventType.RESOLUTION_RECORDED:
+        db.add(ItemObservation(
+            inventory_item_id=ticket.inventory_item_id, maintenance_request_id=ticket.id,
+            event_id=event.id, reported_by_user_id=actor, kind=ObservationKind.REPAIR_RESULT,
+            condition=ticket.result_condition, note=ticket.resolution_text, observed_at=now,
+        ))
     return event
 
 
@@ -123,6 +129,8 @@ _PERMISSIONS = {
     Action.CANCEL: Permission.CANCEL_MAINTENANCE_DRAFT,
     Action.RESPOND: Permission.RESPOND_MAINTENANCE,
     Action.COMMENT: Permission.UPDATE_MAINTENANCE,
+    Action.RESOLVE: Permission.UPDATE_MAINTENANCE,
+    Action.CLOSE: Permission.UPDATE_MAINTENANCE,
 }
 
 
@@ -161,6 +169,9 @@ def mutate(db: Session, actor: UUID, contract: UUID, request_id: UUID,
             raise NotFoundError()
         allowed = available(ctx, ticket, len(before), len(photos) - len(before))
         if action == Action.SUBMIT and previous == MaintenanceStatus.DRAFT and not before:
+            raise PhotosRequired()
+        if (action == Action.RESOLVE and previous == MaintenanceStatus.IN_PROGRESS
+                and len(photos) == len(before)):
             raise PhotosRequired()
         if action not in allowed.actions:
             raise InvalidStateError()
@@ -212,6 +223,21 @@ def mutate(db: Session, actor: UUID, contract: UUID, request_id: UUID,
                 event, comment = EventType.OWNER_RESPONDED, body.comment
             case Action.COMMENT:
                 event, comment = EventType.COMMENT_ADDED, body.comment
+            case Action.RESOLVE:
+                ticket.status = MaintenanceStatus.RESOLVED
+                ticket.result_kind = body.result_kind
+                ticket.result_condition = body.result_condition
+                ticket.resolution_text = body.resolution_text
+                ticket.resolved_at = now
+                ticket.resolved_by_user_id = actor
+                payload = body.model_dump(mode="json", exclude={"expected_version"})
+                payload["after_photo_ids"] = [str(p.id) for p in photos if p.phase == Phase.AFTER]
+                event = EventType.RESOLUTION_RECORDED
+            case Action.CLOSE:
+                ticket.status = MaintenanceStatus.CLOSED
+                ticket.closed_at = now
+                ticket.closed_by_user_id = actor
+                event, comment = EventType.CLOSED, body.comment
             case _:
                 raise InvalidStateError()
         record(db, ticket, actor, event, previous, now, payload, comment)

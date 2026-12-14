@@ -49,3 +49,52 @@ def test_draft_quota(db_session, active):
         service.create(*args)
     with pytest.raises(RequestQuotaExceeded):
         service.create(*args)
+
+
+@pytest.mark.parametrize("kind", ["REPAIRED", "PARTIALLY_REPAIRED", "NOT_REPAIRED"])
+def test_result_history(db_session, active, assets, kind):
+    from app.modules.maintenance import history
+    from tests.maintenance.helpers import args, attach, draft, operation
+
+    db = db_session
+    ticket = draft(db, active)
+    attach(db, operation(ticket), assets)
+    target = db, *args(ticket)
+    started = service.mutate(*target, Action.SUBMIT, dto.ChooseOption(
+        expected_version=2, repair_option="SELF_REPAIR",
+    ))
+    assert started.status == "IN_PROGRESS"
+    body = dict(result_kind=kind, resolution_text="Проверено", result_condition="NOT_WORKING")
+    with pytest.raises(PhotosRequired):
+        service.mutate(*target, Action.RESOLVE, dto.Resolve(expected_version=3, **body))
+    attach(db, operation(started, "AFTER"), assets)
+    result = service.mutate(*target, Action.RESOLVE, dto.Resolve(expected_version=4, **body))
+    assert result.status == "RESOLVED"
+    closed = service.mutate(*target, Action.CLOSE, dto.Close(expected_version=5))
+    assert closed.status == "CLOSED" and closed.version == 6
+    reader = db, active.owner.id, active.contract.id
+    page = dto.Pagination()
+    item = history.list_item_observations(*reader, active.item.id, page)
+    assert [o.kind for o in item.items] == ["ISSUE_REPORTED", "REPAIR_RESULT"]
+    assert item.original_condition == "GOOD"
+    assert history.get_maintenance_history(*reader, page).total == 4
+    assert history.list_requests(*reader, dto.Filters(offset=2)).total == 1
+
+
+def test_urgent_choices(db_session, active, assets):
+    from tests.maintenance.helpers import args, attach, draft, operation
+
+    db = db_session
+    ticket = draft(db, active, urgent=True)
+    attach(db, operation(ticket), assets)
+    for option in ("SELF_REPAIR", "RECORD_ONLY"):
+        with pytest.raises(InvalidStateError):
+            service.mutate(db, *args(ticket), Action.SUBMIT,
+                           dto.ChooseOption(expected_version=2, repair_option=option))
+    opened = service.mutate(db, *args(ticket), Action.SUBMIT,
+                            dto.ChooseOption(expected_version=2, repair_option="NOTIFY_OWNER"))
+    assert not opened.repair_options
+    with pytest.raises(InvalidStateError):
+        service.mutate(db, *args(ticket, active.owner.id), Action.RESPOND, dto.Respond(
+            expected_version=3, owner_response="SELF_REPAIR_COMPENSATED", comment="Предложение",
+        ))
