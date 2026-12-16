@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
+from app.modules.inspections.models import Inspection
 from app.modules.inventory.models import InventoryItem, InventoryRoom
 from app.modules.maintenance import repository as repo
 from app.modules.maintenance import schemas as dto
@@ -70,11 +71,16 @@ def list_item_observations(db: Session, actor: UUID, contract: UUID, item_id: UU
                            params: dto.Pagination) -> dto.ItemHistory:
     ctx = repo.access(db, actor, contract)
     item = repo.item_context(db, ctx, item_id)
-    query = select(ItemObservation).join(
+    query = select(ItemObservation).outerjoin(
         Ticket, Ticket.id == ItemObservation.maintenance_request_id,
     ).where(
-        Ticket.inventory_item_id == item_id, Ticket.move_in_revision_id == item.move_in_revision_id,
-        Ticket.submitted_at.is_not(None),
+        ItemObservation.inventory_item_id == item_id,
+        ((Ticket.move_in_revision_id == item.move_in_revision_id)
+         & Ticket.submitted_at.is_not(None))
+        | ItemObservation.inspection_id.in_(select(Inspection.id).where(
+            Inspection.contract_id == contract, Inspection.status == "COMPLETED",
+            Inspection.move_in_revision_id == item.move_in_revision_id,
+        )),
     )
     return dto.ItemHistory(**item.model_dump(), **_page(db, query, params, "observed_at"))
 

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.integrations.storage.base import CHUNK_SIZE, StorageProvider
 from app.integrations.storage.exceptions import StorageError, StorageObjectNotFoundError
+from app.modules.inspections.models import InspectionPhoto
 from app.modules.maintenance.models import MaintenancePhoto
 from app.modules.media.config import KEY_PREFIX, MediaSettings
 from app.modules.media.enums import UploadState, WriteOutcome
@@ -102,6 +103,9 @@ def _verify_claim(factory: Callable[[], Session], claim: Claim) -> Result | None
         active = db.scalar(
             select(
                 select(MediaFile.id).where(MediaFile.storage_key == claim.storage_key).exists()
+                | select(InspectionPhoto.id).where(
+                    InspectionPhoto.storage_key == claim.storage_key,
+                ).exists()
                 | select(MaintenancePhoto.id).where(
                     MaintenancePhoto.storage_key == claim.storage_key,
                 ).exists()

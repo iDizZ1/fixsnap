@@ -44,6 +44,7 @@ class EventType(StrEnum):
 
 
 class ObservationKind(StrEnum):
+    INSPECTION_RESULT = "INSPECTION_RESULT"
     ISSUE_REPORTED = "ISSUE_REPORTED"
     REPAIR_RESULT = "REPAIR_RESULT"
 

@@ -260,6 +260,22 @@ class ItemObservation(UUIDMixin, Base):
             "btrim(note) <> '' AND char_length(note) <= 2000",
             name="note_length",
         ),
+        CheckConstraint(
+            "(kind IN ('ISSUE_REPORTED','REPAIR_RESULT') AND maintenance_request_id IS NOT "
+            "NULL AND event_id IS NOT NULL AND inspection_id IS NULL AND inspection_event_id "
+            "IS NULL) OR (kind = 'INSPECTION_RESULT' AND inspection_id IS NOT NULL AND "
+            "inspection_event_id IS NOT NULL AND maintenance_request_id IS NULL AND event_id "
+            "IS NULL AND condition IS NOT NULL)",
+            name="observation_source",
+        ),
+        UniqueConstraint("inspection_id", "inventory_item_id", "kind",
+                         name="uq_observation_inspection"),
+        ForeignKeyConstraint(
+            ["inspection_event_id", "inspection_id", "reported_by_user_id"],
+            ["inspection_events.id", "inspection_events.inspection_id",
+             "inspection_events.actor_id"],
+            name="fk_observation_inspection_event", ondelete="RESTRICT",
+        ),
         UniqueConstraint("event_id"),
         UniqueConstraint("maintenance_request_id", "kind"),
         ForeignKeyConstraint(
@@ -288,8 +304,10 @@ class ItemObservation(UUIDMixin, Base):
     inventory_item_id: Mapped[UUID] = mapped_column(
         ForeignKey("inventory_items.id", ondelete="RESTRICT"),
     )
-    maintenance_request_id: Mapped[UUID]
-    event_id: Mapped[UUID]
+    maintenance_request_id: Mapped[UUID | None]
+    event_id: Mapped[UUID | None]
+    inspection_id: Mapped[UUID | None]
+    inspection_event_id: Mapped[UUID | None]
     reported_by_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"),
     )
