@@ -58,6 +58,9 @@ def require_contract_role(
 
 
 class ContractPermission(StrEnum):
+    READ_INSPECTIONS = "READ_INSPECTIONS"
+    MANAGE_INSPECTIONS = "MANAGE_INSPECTIONS"
+    CAPTURE_INSPECTIONS = "CAPTURE_INSPECTIONS"
     READ_MAINTENANCE = "READ_MAINTENANCE"
     MANAGE_MAINTENANCE_DRAFT = "MANAGE_MAINTENANCE_DRAFT"
     CANCEL_MAINTENANCE_DRAFT = "CANCEL_MAINTENANCE_DRAFT"
@@ -95,6 +98,9 @@ _REVIEW_COMMAND_STATES = {
     ContractPermission.RESOLVE_REVIEW_DISPUTE: InventoryStatus.IN_REVIEW,
 }
 _ROLES = {
+    ContractPermission.READ_INSPECTIONS: _MEMBER_ROLES,
+    ContractPermission.MANAGE_INSPECTIONS: _OWNER_ONLY,
+    ContractPermission.CAPTURE_INSPECTIONS: _TENANT_ONLY,
     ContractPermission.READ_MAINTENANCE: _MEMBER_ROLES,
     ContractPermission.MANAGE_MAINTENANCE_DRAFT: _TENANT_ONLY,
     ContractPermission.CANCEL_MAINTENANCE_DRAFT: _TENANT_ONLY,
@@ -156,6 +162,7 @@ def _check_permission(
     if role not in _ROLES.get(permission, frozenset()):
         raise PermissionDeniedError()
     if permission in {
+        ContractPermission.READ_INSPECTIONS,
         ContractPermission.READ_MAINTENANCE, ContractPermission.CANCEL_MAINTENANCE_DRAFT,
     }:
         if contract_status not in {
@@ -164,6 +171,7 @@ def _check_permission(
             raise InvalidStateError("Обслуживание недоступно до начала аренды")
     if permission in {
         ContractPermission.MANAGE_MAINTENANCE_DRAFT, ContractPermission.RESPOND_MAINTENANCE,
+        ContractPermission.MANAGE_INSPECTIONS, ContractPermission.CAPTURE_INSPECTIONS,
         ContractPermission.UPDATE_MAINTENANCE,
     }:
         if contract_status != ContractStatus.ACTIVE or inventory_status != InventoryStatus.LOCKED:
