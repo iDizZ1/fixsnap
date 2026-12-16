@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from sqlalchemy import func, select
 
 from app.core.exceptions import InvalidStateError, NotFoundError
-from app.modules.inspections import baseline
+from app.modules.inspections import baseline, comparison
 from app.modules.inspections import repository as repo
 from app.modules.inspections.exceptions import AlreadyOpen, NotReady
 from app.modules.inspections.models import Inspection, InspectionEvent
@@ -92,6 +92,10 @@ def mutate(db, actor, contract, iid, action, body, task_id=None, media_id=None):
             if ((action == "SUBMIT" and obj.status == "IN_PROGRESS")
                     or (action == "COMPLETE" and obj.status == "SUBMITTED")):
                 raise NotReady()
+            if action == "RETAKE" and obj.status == "SUBMITTED":
+                from app.modules.inspections.exceptions import Quota
+
+                raise Quota()
             raise InvalidStateError()
         obj.version += 1
         if action == "START":
@@ -112,6 +116,10 @@ def mutate(db, actor, contract, iid, action, body, task_id=None, media_id=None):
                 p.sealed_at = p.sealed_at or now
             event(db, obj, actor, "SUBMITTED", now, submission_number=obj.submission_number,
                   photo_ids=[str(view.current[k].id) for k in view.tasks])
+        elif action == "ASSESS":
+            comparison.assess(db, view, task, body)
+        elif action == "RETAKE":
+            event(db, obj, actor, "RETAKE_REQUESTED", now, **comparison.retake(view, body))
         elif action == "CANCEL":
             for p in view.current.values():
                 if not p.sealed_at:
