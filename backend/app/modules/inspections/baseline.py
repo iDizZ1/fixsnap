@@ -94,6 +94,7 @@ def _references(files, candidates, target, seen):
             continue
         path = "media" if kind == "ORIGINAL" else "review-evidence"
         yield dict(
+            source="CAMERA", uploaded_by_user_id=str(photo.uploaded_by_user_id),
             id=str(key), kind=kind, sha256=photo.sha256, content_type=photo.content_type,
             width=photo.width, height=photo.height, angle_key=photo.angle_key,
             content_path=f"/api/v1/{path}/{key}/content",
@@ -118,8 +119,50 @@ def _build(db, inventory, actor, body, now):
         status="REQUESTED", version=1, submission_number=0, requested_at=now,
         due_on=due, deadline_timezone=zone,
     )
-    review = snapshot["review"]
+    tasks, rows = [], []
     selected = set(body.room_ids)
+    for index, rid, info, iid, target, ref in capture_targets(db, inventory, revision, selected):
+        if len(rows) == index:
+            rows.append(InspectionRoom(
+                id=uuid4(), inspection_id=inspection.id, inventory_room_id=rid,
+                room_snapshot=info, sort_order=index,
+            ))
+        row = rows[index]
+        if len(tasks) >= settings().max_tasks:
+            raise Quota()
+        task = InspectionTask(
+            id=uuid4(), inspection_id=inspection.id, inspection_room_id=row.id,
+            inventory_item_id=iid, target_snapshot=target, sort_order=len(tasks),
+            kind="REFERENCE" if ref else "NO_BASELINE", baseline_photo_snapshot=ref,
+        )
+        if ref:
+            task.angle_key = ref["angle_key"]
+            task.baseline_sha256 = ref["sha256"]
+            if ref["kind"] == "ORIGINAL":
+                task.original_media_id = UUID(ref["id"])
+            else:
+                task.review_evidence_id = UUID(ref["id"])
+        tasks.append(task)
+    db.add(inspection)
+    db.flush()
+    db.add_all(rows)
+    db.flush()
+    db.add_all(tasks)
+    db.flush()
+    return inspection
+
+
+def build(db, inventory, actor, body, now):
+    try:
+        return _build(db, inventory, actor, body, now)
+    except (KeyError, TypeError, ValueError, AttributeError, ZoneInfoNotFoundError):
+        raise ServiceUnavailableError("Не удалось проверить исходный акт") from None
+
+
+def capture_targets(db, inventory, revision, selected):
+    """Исходные ракурсы для авторизованной операции без изменения описи."""
+    review = revision.snapshot["review"]
+
     rooms = [r for r in review["rooms_snapshot"] if UUID(r["room_id"]) in selected]
     if len(rooms) != len(selected):
         raise NotFoundError()
@@ -130,13 +173,10 @@ def _build(db, inventory, actor, body, now):
         InventoryItem.inventory_id == inventory.id,
     )).all())
     files = _photos(db, revision, inventory)
-    seen, tasks, rows = {}, [], []
+    seen = {}
     for index, room in enumerate(rooms):
         rid = UUID(room["room_id"])
         info = {k: room[k] for k in ("room_id", "name", "kind", "sort_order")}
-        row = InspectionRoom(id=uuid4(), inspection_id=inspection.id, inventory_room_id=rid,
-                             room_snapshot=info, sort_order=index)
-        rows.append(row)
         targets = [(None, info, [(p, "ORIGINAL") for p in room["photos"]])]
         for item in review["items"]:
             if item["room_id"] != room["room_id"]:
@@ -158,32 +198,4 @@ def _build(db, inventory, actor, body, now):
             refs = list(_references(files, candidates, iid or rid, seen))
             require(iid or refs)
             for ref in refs or [None]:
-                if len(tasks) >= settings().max_tasks:
-                    raise Quota()
-                task = InspectionTask(
-                    id=uuid4(), inspection_id=inspection.id, inspection_room_id=row.id,
-                    inventory_item_id=iid, target_snapshot=target, sort_order=len(tasks),
-                    kind="REFERENCE" if ref else "NO_BASELINE", baseline_photo_snapshot=ref,
-                )
-                if ref:
-                    task.angle_key = ref["angle_key"]
-                    task.baseline_sha256 = ref["sha256"]
-                    if ref["kind"] == "ORIGINAL":
-                        task.original_media_id = UUID(ref["id"])
-                    else:
-                        task.review_evidence_id = UUID(ref["id"])
-                tasks.append(task)
-    db.add(inspection)
-    db.flush()
-    db.add_all(rows)
-    db.flush()
-    db.add_all(tasks)
-    db.flush()
-    return inspection
-
-
-def build(db, inventory, actor, body, now):
-    try:
-        return _build(db, inventory, actor, body, now)
-    except (KeyError, TypeError, ValueError, AttributeError, ZoneInfoNotFoundError):
-        raise ServiceUnavailableError("Не удалось проверить исходный акт") from None
+                yield index, rid, info, iid, target, ref
