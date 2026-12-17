@@ -66,7 +66,12 @@ def sign_act(
             if active:
                 if {active[0].role, context.role} != {ContractRole.OWNER, ContractRole.TENANT}:
                     raise InvalidStateError("Требуются подписи обеих сторон")
-                _finalize_move_in(db, context, revision, now)
+                if act.kind == "MOVE_OUT":
+                    from app.modules.checkout.acts import finalize
+
+                    finalize(db, context, revision, now)
+                else:
+                    _finalize_move_in(db, context, revision, now)
             return service.result(db, context, act, revision)
     except IntegrityError as error:
         # Индекс БД остаётся последней защитой при записи из другого сервиса.

@@ -90,8 +90,7 @@ def current_revision(db: Session, act_id: UUID) -> ActRevision | None:
 
 def lock_revision(db: Session, contract_id: UUID, revision_id: UUID) -> tuple[Act, ActRevision]:
     row = db.execute(select(Act, ActRevision).join(ActRevision, ActRevision.act_id == Act.id)
-        .where(Act.contract_id == contract_id, ActRevision.id == revision_id,
-               Act.kind == ActKind.MOVE_IN)
+        .where(Act.contract_id == contract_id, ActRevision.id == revision_id)
         .with_for_update(of=ActRevision).execution_options(populate_existing=True)).one_or_none()
     if row is None:
         raise NotFoundError("Редакция акта не найдена")
