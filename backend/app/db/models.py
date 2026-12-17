@@ -7,6 +7,7 @@ from app.modules.acts import models as act_models
 from app.modules.auth import models as auth_models
 from app.modules.checkout import models as checkout_models
 from app.modules.contracts import models as contract_models
+from app.modules.documents import models as document_models
 from app.modules.inspections import models as inspection_models
 from app.modules.inventory import models as inventory_models
 from app.modules.invitations import models as invitation_models
@@ -21,6 +22,7 @@ __all__ = [
     "auth_models",
     "checkout_models",
     "contract_models",
+    "document_models",
     "inspection_models",
     "inventory_models",
     "invitation_models",
