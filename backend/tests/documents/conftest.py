@@ -1,7 +1,8 @@
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app.modules.documents.sources import enqueue_signed_act
+from app.modules.documents.models import ActDocument
 from tests.acts import conftest as fixtures
 from tests.acts.helpers import sign
 from tests.acts.test_postgres import _prepare_committed
@@ -20,6 +21,8 @@ def signed(concurrent_auth_engine, storage, storage_settings, media_settings, au
     with factory() as db:
         for actor, code in zip(ids[:2], codes, strict=True):
             sign(db, actor, ids[2], act, auth_settings, code)
-        doc = enqueue_signed_act(db, act.id)
-        db.commit()
+            if actor == ids[0]:
+                assert db.scalar(select(ActDocument)) is None
+        doc = db.scalars(select(ActDocument)).one()
+        assert len(doc.render_manifest["signatures"]) == 2
         return factory, doc.id

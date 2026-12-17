@@ -15,6 +15,7 @@ from app.modules.acts.models import ActRevision, ActSignature
 from app.modules.auth.config import AuthSettings
 from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.contracts.models import Contract
+from app.modules.documents import sources
 from app.modules.inventory import revisions
 from app.modules.inventory.enums import InventoryStatus
 
@@ -72,6 +73,9 @@ def sign_act(
                     finalize(db, context, revision, now)
                 else:
                     _finalize_move_in(db, context, revision, now)
+                if act.kind == "MOVE_IN":
+                    db.flush()
+                    sources.enqueue_signed_act(db, revision.id)
             return service.result(db, context, act, revision)
     except IntegrityError as error:
         # Индекс БД остаётся последней защитой при записи из другого сервиса.

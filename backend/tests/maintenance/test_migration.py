@@ -13,6 +13,7 @@ from tests.acts.helpers import prepare_ready_act, sign
 from tests.inventory.helpers import make_scenario
 
 
+@pytest.mark.usefixtures("before_documents")
 def test_upgrade_preserves_signed_act(
     concurrent_auth_engine, storage, storage_settings, media_settings, auth_settings,
 ):

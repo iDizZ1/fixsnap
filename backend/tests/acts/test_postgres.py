@@ -106,6 +106,7 @@ def test_first_signature_and_return_to_draft_are_serialized(concurrent_auth_engi
 
 
 @pytest.mark.parametrize("second_signs", [False, True])
+@pytest.mark.usefixtures("before_documents")
 def test_downgrade_refuses_to_delete_active_signatures(concurrent_auth_engine, storage,
                                                      storage_settings, media_settings,
                                                      auth_settings, second_signs):
