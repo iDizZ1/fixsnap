@@ -2,9 +2,9 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
-from app.modules.inspections.schemas import Ids, Input, Text
+from app.modules.inspections.schemas import Ids, Input, Page, Text
 from app.modules.inventory.enums import ItemCondition
 from app.modules.inventory.schemas import MAX_REVISION, Revision
 from app.modules.media.schemas import CommonUploadFields
@@ -127,3 +127,92 @@ class Capture(Evidence):
         if self.capture_kind == "CONTEXT" and not self.capture_note:
             raise ValueError("Поясните причину съёмки окружения")
         return self
+
+
+
+class Summary(BaseModel):
+    checkout_version: int
+    ready_for_signature: bool
+    blocking_reasons: list[str]
+    has_disagreements: bool
+    progress: dict[str, int]
+
+
+class Card(Summary):
+    contract_id: UUID
+    lifecycle_status: str
+    checkout: dict | None
+    original_ends_on: date
+    planned_checkout_on: date
+    timezone: str
+    local_today: date
+    available_from: date
+    can_start: bool
+    my_role: str
+    allowed_actions: list[str]
+    move_out_revision_id: UUID | None
+    move_out_state: str | None
+    frozen: bool
+
+
+class Decision(Card):
+    finding: dict
+
+
+class Deposit(Summary):
+    currency: Literal["RUB"]
+    deposit_minor: int
+    owner_claim_minor: int
+    agreed_claim_minor: int
+    pending_claim_minor: int
+    disputed_claim_minor: int
+    applied_deduction_minor: int
+    refund_minor: int
+    agreed_excess_minor: int
+    is_final: bool
+
+
+class Task(BaseModel):
+    id: UUID
+    checkout_id: UUID
+    room_id: UUID
+    item_id: UUID | None
+    sort_order: int
+    kind: Literal["REFERENCE", "NO_BASELINE"]
+    reference_photo: dict | None
+    target_snapshot: dict
+    capture_generation: int
+    owner_review: dict | None
+    tenant_review: dict | None
+    has_photo: bool
+    photo: dict | None
+    findings: list[dict]
+    history: list[dict]
+    inspections: list[dict]
+    generations: list[dict]
+    allowed_actions: list[str]
+
+
+class TaskDetails(Task):
+    checkout_version: int
+
+
+class TaskPage(Summary, Page):
+    items: list[Task]
+    total: int
+
+
+class EventPage(Page):
+    checkout_version: int
+    items: list[dict]
+    total: int
+
+
+class Deleted(BaseModel):
+    id: UUID
+    checkout_version: int
+
+
+class UploadResult(BaseModel):
+    photo: dict
+    checkout_version: int
