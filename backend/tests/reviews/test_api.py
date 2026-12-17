@@ -234,7 +234,8 @@ def test_review_routes_are_documented(media_client):
     client, _ = media_client
     spec = client.get("/openapi.json").json()
     paths = {path: operations for path, operations in spec["paths"].items()
-             if "/review" in path and "/api/v1/" in path}
+             if "/api/v1/" in path
+             and ("/inventory/review" in path or "/review-evidence/" in path)}
     assert sum(len(operations) for operations in paths.values()) == 11
     for path, ops in paths.items():
         operation = next(iter(ops.values()))

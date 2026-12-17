@@ -195,7 +195,8 @@ def test_migration_round_trip_preserves_review_and_contract(concurrent_auth_engi
         assert db.get(Contract, ids[2]).lifecycle_status == "DRAFT"
         assert db.get(Inventory, ids[3]).revision == act.inventory_revision
         assert db.get(InventoryReview, act.review_id).state == "OPEN"
-        assert db.get(ActRevision, act.id) is None
+        # На 0006 у редакций ещё нет полей выезда. Проверяем только исторический ID.
+        assert db.scalar(select(ActRevision.id).where(ActRevision.id == act.id)) is None
 
 
 def test_two_drafts_of_one_property_cannot_both_activate(concurrent_auth_engine, storage,

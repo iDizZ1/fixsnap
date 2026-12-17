@@ -28,7 +28,10 @@ from app.modules.contracts.enums import ContractRole
 
 class Act(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "acts"
-    __table_args__ = (UniqueConstraint("contract_id", "kind"),)
+    __table_args__ = (
+        UniqueConstraint("contract_id", "kind"),
+        UniqueConstraint("id", "kind", name="uq_act_source"),
+    )
 
     contract_id: Mapped[UUID] = mapped_column(ForeignKey("contracts.id", ondelete="RESTRICT"))
     kind: Mapped[ActKind] = mapped_column(enum_type(ActKind, name="kind"))
@@ -37,6 +40,21 @@ class Act(UUIDMixin, TimestampMixin, Base):
 class ActRevision(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "act_revisions"
     __table_args__ = (
+        CheckConstraint(
+            "(kind = 'MOVE_IN' AND review_id IS NOT NULL AND checkout_id IS NULL AND "
+            "checkout_version IS NULL AND finalized_checkout_version IS NULL AND (state <> "
+            "'SIGNED' OR finalized_inventory_revision > inventory_revision)) OR (kind = "
+            "'MOVE_OUT' AND review_id IS NULL AND checkout_id IS NOT NULL AND "
+            "checkout_version IS NOT NULL AND checkout_version > 0 AND ((state = 'SIGNED' AND "
+            "finalized_checkout_version IS NOT NULL AND finalized_checkout_version = "
+            "checkout_version + 1 AND finalized_inventory_revision = inventory_revision) OR "
+            "(state <> 'SIGNED' AND finalized_checkout_version IS NULL)))",
+            name="source",
+        ),
+        ForeignKeyConstraint(
+            ["act_id", "kind"], ["acts.id", "acts.kind"],
+            name="fk_act_source", ondelete="RESTRICT",
+        ),
         UniqueConstraint("act_id", "revision_number"),
         Index(
             "uq_act_revisions_current", "act_id", unique=True,
@@ -47,19 +65,24 @@ class ActRevision(UUIDMixin, TimestampMixin, Base):
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="sha256_format"),
         CheckConstraint("jsonb_typeof(snapshot) = 'object'", name="snapshot_object"),
         CheckConstraint(
-            "(state = 'SIGNED' AND signed_at IS NOT NULL AND "
-            "finalized_inventory_revision IS NOT NULL AND "
-            "finalized_inventory_revision > inventory_revision AND superseded_at IS NULL) OR "
-            "(state = 'SUPERSEDED' AND superseded_at IS NOT NULL AND signed_at IS NULL AND "
-            "finalized_inventory_revision IS NULL) OR "
-            "(state = 'PREPARED' AND signed_at IS NULL AND superseded_at IS NULL AND "
+            "(state = 'SIGNED' AND signed_at IS NOT NULL AND finalized_inventory_revision IS "
+            "NOT NULL AND finalized_inventory_revision >= inventory_revision AND "
+            "superseded_at IS NULL) OR (state = 'SUPERSEDED' AND superseded_at IS NOT NULL "
+            "AND signed_at IS NULL AND finalized_inventory_revision IS NULL) OR (state = "
+            "'PREPARED' AND signed_at IS NULL AND superseded_at IS NULL AND "
             "finalized_inventory_revision IS NULL)",
             name="revision_state",
         ),
     )
 
     act_id: Mapped[UUID] = mapped_column(ForeignKey("acts.id", ondelete="RESTRICT"))
-    review_id: Mapped[UUID] = mapped_column(
+    kind: Mapped[str] = mapped_column(String(8), server_default="MOVE_IN")
+    checkout_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("checkouts.id", name="fk_act_checkout", ondelete="RESTRICT", use_alter=True),
+    )
+    checkout_version: Mapped[int | None] = mapped_column(BigInteger)
+    finalized_checkout_version: Mapped[int | None] = mapped_column(BigInteger)
+    review_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("inventory_reviews.id", ondelete="RESTRICT"), index=True,
     )
     revision_number: Mapped[int]

@@ -261,13 +261,17 @@ class ItemObservation(UUIDMixin, Base):
             name="note_length",
         ),
         CheckConstraint(
-            "(kind IN ('ISSUE_REPORTED','REPAIR_RESULT') AND maintenance_request_id IS NOT "
-            "NULL AND event_id IS NOT NULL AND inspection_id IS NULL AND inspection_event_id "
-            "IS NULL) OR (kind = 'INSPECTION_RESULT' AND inspection_id IS NOT NULL AND "
-            "inspection_event_id IS NOT NULL AND maintenance_request_id IS NULL AND event_id "
-            "IS NULL AND condition IS NOT NULL)",
+            "(move_out_revision_id IS NULL AND ((kind IN ('ISSUE_REPORTED','REPAIR_RESULT') "
+            "AND maintenance_request_id IS NOT NULL AND event_id IS NOT NULL AND "
+            "inspection_id IS NULL AND inspection_event_id IS NULL) OR (kind = "
+            "'INSPECTION_RESULT' AND inspection_id IS NOT NULL AND inspection_event_id IS NOT "
+            "NULL AND maintenance_request_id IS NULL AND event_id IS NULL AND condition IS "
+            "NOT NULL))) OR (kind = 'MOVE_OUT' AND move_out_revision_id IS NOT NULL AND "
+            "maintenance_request_id IS NULL AND event_id IS NULL AND inspection_id IS NULL "
+            "AND inspection_event_id IS NULL)",
             name="observation_source",
         ),
+        UniqueConstraint("move_out_revision_id", "inventory_item_id", name="uq_move_out_item"),
         UniqueConstraint("inspection_id", "inventory_item_id", "kind",
                          name="uq_observation_inspection"),
         ForeignKeyConstraint(
@@ -307,6 +311,9 @@ class ItemObservation(UUIDMixin, Base):
     maintenance_request_id: Mapped[UUID | None]
     event_id: Mapped[UUID | None]
     inspection_id: Mapped[UUID | None]
+    move_out_revision_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("act_revisions.id", name="fk_move_out_item", ondelete="RESTRICT"),
+    )
     inspection_event_id: Mapped[UUID | None]
     reported_by_user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"),

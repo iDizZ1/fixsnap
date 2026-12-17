@@ -12,6 +12,8 @@ class TargetKind(StrEnum):
 
 
 class UploadContext(StrEnum):
+    CHECK_CAPTURE = "CHECK_CAPTURE"
+    CHECK_EVIDENCE = "CHECK_EVIDENCE"
     INSPECTION = "INSPECTION"
     MAINT_BEFORE = "MAINT_BEFORE"
     MAINT_AFTER = "MAINT_AFTER"

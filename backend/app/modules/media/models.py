@@ -56,19 +56,41 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
             "media_id", "storage_key", "context", "inspection_id", "inspection_task_id",
             name="uq_media_inspection",
         ),
+        UniqueConstraint(
+            "media_id", "storage_key", "context", "checkout_id", "checkout_task_id",
+            "capture_generation", name="uq_checkout_upload",
+        ),
+        ForeignKeyConstraint(
+            ["checkout_task_id", "checkout_id"],
+            ["checkout_tasks.id", "checkout_tasks.checkout_id"],
+            name="fk_upload_checkout", ondelete="RESTRICT", use_alter=True,
+        ),
+        ForeignKeyConstraint(
+            ["checkout_finding_id", "checkout_id", "checkout_task_id", "capture_generation"],
+            ["checkout_findings.id", "checkout_findings.checkout_id",
+             "checkout_findings.task_id", "checkout_findings.capture_generation"],
+            name="fk_upload_finding", ondelete="RESTRICT", use_alter=True,
+        ),
+        Index("ix_media_checkout", "checkout_id", "state"),
         Index("ix_media_inspection", "context", "state", "inspection_id"),
         CheckConstraint(
-            "(inspection_id IS NULL AND inspection_task_id IS NULL AND "
-            "((maintenance_request_id IS NULL AND ((context = 'ORIGINAL' AND review_id IS "
-            "NULL AND reserved_item_id IS NULL) OR (context = 'REVIEW_DISPUTE' AND "
-            "target_kind = 'ITEM' AND review_id IS NOT NULL AND reserved_item_id IS NULL) OR "
-            "(context = 'REVIEW_ADDITION' AND target_kind = 'ROOM' AND review_id IS NOT NULL "
-            "AND reserved_item_id IS NOT NULL))) OR (context IN "
-            "('MAINT_BEFORE','MAINT_AFTER') AND target_kind = 'ITEM' AND "
-            "maintenance_request_id IS NOT NULL AND review_id IS NULL AND reserved_item_id "
-            "IS NULL))) OR (context = 'INSPECTION' AND inspection_id IS NOT NULL AND "
+            "(checkout_id IS NULL AND checkout_task_id IS NULL AND checkout_finding_id IS "
+            "NULL AND capture_generation IS NULL AND ((inspection_id IS NULL AND "
+            "inspection_task_id IS NULL AND ((maintenance_request_id IS NULL AND ((context = "
+            "'ORIGINAL' AND review_id IS NULL AND reserved_item_id IS NULL) OR (context = "
+            "'REVIEW_DISPUTE' AND target_kind = 'ITEM' AND review_id IS NOT NULL AND "
+            "reserved_item_id IS NULL) OR (context = 'REVIEW_ADDITION' AND target_kind = "
+            "'ROOM' AND review_id IS NOT NULL AND reserved_item_id IS NOT NULL))) OR (context "
+            "IN ('MAINT_BEFORE','MAINT_AFTER') AND target_kind = 'ITEM' AND "
+            "maintenance_request_id IS NOT NULL AND review_id IS NULL AND reserved_item_id IS "
+            "NULL))) OR (context = 'INSPECTION' AND inspection_id IS NOT NULL AND "
             "inspection_task_id IS NOT NULL AND review_id IS NULL AND reserved_item_id IS "
-            "NULL AND maintenance_request_id IS NULL)",
+            "NULL AND maintenance_request_id IS NULL))) OR (checkout_id IS NOT NULL AND "
+            "checkout_task_id IS NOT NULL AND capture_generation IS NOT NULL AND "
+            "capture_generation > 0 AND inspection_id IS NULL AND inspection_task_id IS NULL "
+            "AND review_id IS NULL AND reserved_item_id IS NULL AND maintenance_request_id IS "
+            "NULL AND ((context = 'CHECK_CAPTURE' AND checkout_finding_id IS NULL) OR "
+            "(context = 'CHECK_EVIDENCE' AND checkout_finding_id IS NOT NULL)))",
             name="context_target",
         ),
         Index("ix_media_uploads_state_lease", "state", "lease_until"),
@@ -102,6 +124,10 @@ class MediaUpload(UUIDMixin, TimestampMixin, Base):
         ForeignKey("maintenance_requests.id", ondelete="RESTRICT"), index=True,
     )
     inspection_id: Mapped[UUID | None]
+    checkout_id: Mapped[UUID | None]
+    checkout_task_id: Mapped[UUID | None]
+    checkout_finding_id: Mapped[UUID | None]
+    capture_generation: Mapped[int | None]
     inspection_task_id: Mapped[UUID | None]
     reserved_item_id: Mapped[UUID | None]
     target_kind: Mapped[TargetKind] = mapped_column(enum_type(TargetKind, name="target_kind"))
