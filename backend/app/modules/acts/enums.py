@@ -2,6 +2,7 @@ from enum import StrEnum
 
 
 class ActKind(StrEnum):
+    MOVE_OUT = "MOVE_OUT"
     MOVE_IN = "MOVE_IN"
 
 

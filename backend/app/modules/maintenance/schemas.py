@@ -207,6 +207,7 @@ class Observation(BaseModel):
     event_id: UUID | None
     inspection_id: UUID | None
     inspection_event_id: UUID | None
+    move_out_revision_id: UUID | None = None
     reported_by_user_id: UUID
     kind: ObservationKind
     condition: ItemCondition | None

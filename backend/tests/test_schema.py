@@ -13,6 +13,7 @@ from app.modules.contracts.enums import ContractRole
 from app.modules.inventory.enums import ItemCondition
 
 EXPECTED_TABLES = {
+    "checkouts", "checkout_tasks", "checkout_events", "checkout_photos", "checkout_findings",
     "inspections", "inspection_rooms", "inspection_tasks",
     "inspection_events", "inspection_photos", "inspection_findings",
     "users", "properties", "contracts", "contract_participants",
@@ -74,7 +75,9 @@ def test_initial_migration_matches_metadata(monkeypatch) -> None:
             expected = str(CreateTable(table).compile(dialect=dialect))
             expected = expected.split(start, 1)[1].rsplit(")", 1)[0]
             # Порядок ограничений в DDL не меняет схему.
-            if table.name not in {"media_files", "media_uploads", "item_observations"}:
+            if table.name not in {
+                "media_files", "media_uploads", "item_observations", "acts", "act_revisions",
+            }:
                 assert sorted(_ddl_lines(actual)) == sorted(_ddl_lines(expected)), table.name
             # Таблицы 4.2 меняются через ALTER; их полный DDL проверяется на PostgreSQL.
             for index in table.indexes:

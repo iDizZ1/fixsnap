@@ -77,6 +77,7 @@ def list_item_observations(db: Session, actor: UUID, contract: UUID, item_id: UU
         ItemObservation.inventory_item_id == item_id,
         ((Ticket.move_in_revision_id == item.move_in_revision_id)
          & Ticket.submitted_at.is_not(None))
+        | ItemObservation.move_out_revision_id.is_not(None)
         | ItemObservation.inspection_id.in_(select(Inspection.id).where(
             Inspection.contract_id == contract, Inspection.status == "COMPLETED",
             Inspection.move_in_revision_id == item.move_in_revision_id,
