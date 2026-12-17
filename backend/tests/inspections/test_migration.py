@@ -13,6 +13,7 @@ from app.modules.inspections.models import Inspection, InspectionTask
 from tests.inspections.conftest import activate
 
 
+@pytest.mark.usefixtures("before_documents")
 def test_upgrade_and_protected_downgrade(concurrent_auth_engine, assets, auth_settings):
     engine = concurrent_auth_engine
     with Session(engine) as db:

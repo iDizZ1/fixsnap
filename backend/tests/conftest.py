@@ -146,3 +146,11 @@ def auth_client(db_session, auth_settings):
     app.dependency_overrides[get_otp_provider] = lambda: fake
     with TestClient(app) as client:
         yield client, fake
+
+
+@pytest.fixture
+def before_documents(monkeypatch):
+    """Воспроизводим подписание до появления очереди в исторических тестах отката."""
+    from app.modules.documents import sources
+
+    monkeypatch.setattr(sources, "enqueue_signed_act", lambda db, revision_id: None)

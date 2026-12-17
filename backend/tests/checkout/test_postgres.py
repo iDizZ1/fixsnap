@@ -254,6 +254,7 @@ def test_turnover(ready, auth_settings, assets):
         assert db.get(Contract, other_cid).lifecycle_status == "ACTIVE"
 
 
+@pytest.mark.usefixtures("before_documents")
 def test_migration(concurrent_auth_engine, assets, auth_settings):
     engine = concurrent_auth_engine
     with Session(engine) as db:
