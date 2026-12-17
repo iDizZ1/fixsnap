@@ -36,7 +36,30 @@ LABELS = {
     "inspections": "Осмотр", "reference_photo": "До", "photo": "После",
     "target_snapshot": "На момент заезда", "disagreement_reason": "Причина разногласия",
     "tenant_review": "Оценка арендатора", "owner_review": "Оценка владельца",
+    "state": "Статус", "observed_condition": "Состояние при осмотре",
+    "classification": "Классификация", "reason": "Основание", "note": "Примечание",
+    "observed_at": "Дата наблюдения", "occurred_at": "Дата", "evidence": "Доказательство",
+    "deduction_minor": "Удержание", "history_ref": "Основание", "change_reason": "Изменение",
+    "claim_minor": "Требование", "proposed_minor": "Предложение", "amount_minor": "Сумма",
+    "current_photo": "Фото осмотра", "baseline_photo": "Исходное фото",
+    "repairs": "Ремонт", "comparison_status": "Сравнение", "pair": "Ракурс",
+    "sealed_at": "Зафиксировано", "status": "Статус", "item": "Предмет", "room": "Комната",
+    "report_sha256": "SHA-256 отчёта", "angle_key": "Ракурс",
     "description": "Описание", "decided_at": "Дата решения", "photos": "Фото",
+}
+VALUES = {
+    "CONFIRMED": "Подтверждено", "DISPUTED": "Оспорено", "DISAGREEMENT": "Разногласие",
+    "EXISTING_ITEM": "Исходная опись", "TENANT_ADDITION": "Добавлено арендатором",
+    "ACCEPT_CHANGE": "Принять изменение", "KEEP_AS_IS": "Оставить без изменений",
+    "EXCELLENT": "Отличное", "GOOD": "Хорошее", "WORN": "Изношено",
+    "DAMAGED": "Повреждено", "NOT_WORKING": "Не работает", "MISSING": "Отсутствует",
+    "AGREE": "Согласие", "DISPUTE": "Возражение", "DAMAGE": "Повреждение",
+    "WEAR": "Износ", "PREVIOUSLY_RESOLVED": "Ранее урегулировано",
+    "FALSE_POSITIVE": "Не подтвердилось", "CHANGES_REVIEWED": "Изменения рассмотрены",
+    "NOT_COMPARABLE": "Сравнение невозможно",
+    "AGREED": "Согласовано", "NO_CHANGE": "Без изменений", "REFERENCE": "С исходным фото",
+    "NO_BASELINE": "Без исходного фото", "CURRENT_ONLY": "Только текущее состояние",
+    "CHANGES_FOUND": "Есть изменения", "MAINTENANCE": "Обслуживание",
 }
 ROLES = {"OWNER": "Владелец", "TENANT": "Арендатор"}
 
@@ -68,16 +91,27 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
     def line(value, heading=False):
         style = ParagraphStyle(
             "Акт", fontName="Roboto", fontSize=14 if heading else 10,
-            leading=20 if heading else 14, spaceBefore=10 if heading else 2,
+            keepWithNext=heading, leading=20 if heading else 14, spaceBefore=10 if heading else 2,
             textColor="#135962" if heading else "#182A37", splitLongWords=True,
         )
         safe = "".join(c if c in " \n" or glyphs.get(ord(c)) else f"[U+{ord(c):04X}]"
                        for c in str(value))
         story.append(Paragraph(escape(safe).replace("\n", "<br/>"), style))
 
+    photo_numbers = {p["id"]: i for i, (_, p, _) in enumerate(assets, 1)}
+
     def details(obj, prefix=""):
+        if "sha256" in obj and "content_type" in obj:
+            line(prefix.removesuffix(" · ") + f" — фото № {photo_numbers[obj['id']]}")
+            if obj.get("capture_note"):
+                line("Комментарий к фото — " + obj["capture_note"])
+            return
         for key, value in sorted(obj.items()):
-            if key in {"storage_key", "content_path", "room_snapshot", "sort_order"}:
+            if key.endswith("_id") or key in {
+                "storage_key", "content_path", "room_snapshot", "sort_order", "id",
+                "capture_generation", "generation", "has_photo", "capture_required",
+                "version", "submission_number",
+            }:
                 continue
             label = prefix + LABELS.get(key, key)
             if isinstance(value, dict):
@@ -97,6 +131,10 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
                     value = stamp(value)
                 elif isinstance(value, bool):
                     value = "Да" if value else "Нет"
+                elif key in {"state", "status", "review_status", "origin", "condition",
+                             "observed_condition", "decision", "kind", "result",
+                             "comparison_status", "classification"}:
+                    value = VALUES.get(value, value)
                 line(f"{label} — {value}")
 
     line("Акт заезда" if data["kind"] == "MOVE_IN" else "Акт выезда", True)
@@ -125,7 +163,8 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
         line("Основание · акт заезда", True)
         line(data["move_in_revision_id"])
         line(data["move_in_sha256"])
-        details(data["checkout"])
+        details({key: data["checkout"][key]
+                 for key in ("original_ends_on", "planned_checkout_on")})
         if data["has_disagreements"]:
             line("Подписан с разногласиями", True)
         for number, pair in enumerate(data["pairs"], 1):
@@ -150,8 +189,11 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
     line(manifest["source_snapshot_sha256"])
     for index, (path, p, labels) in enumerate(assets, 1):
         story.append(PageBreak())
-        line(f"Фото {index} · " + " · ".join(labels), True)
+        line(f"Фото № {index}", True)
+        for label in dict.fromkeys(labels):
+            line(label)
         line(p["id"])
+        line("SHA-256 оригинала")
         line(p["sha256"])
         story.append(Image(str(path), width=470, height=550, kind="proportional", lazy=2))
 

@@ -8,6 +8,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
+from time import monotonic
 from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.integrations.storage.exceptions import (
     EmptyFileError,
     FileTooLargeError,
+    StorageAccessError,
     StorageObjectAlreadyExistsError,
 )
 from app.modules.documents import assets, repository
@@ -89,7 +91,9 @@ def generate(factory, storage, claim, cfg, directory):
         records = assets.resolve(db, data, UUID(meta["contract_id"]))
     photos = assets.prepare(storage, records, directory, cfg.max_source_bytes)
     path = directory / "act.pdf"
+    started = monotonic()
     pages = render(data, meta, photos, path, cfg)
+    logger.info("Документ %s, вёрстка %.2f с", claim.id, monotonic() - started)
     size = path.stat().st_size
     if not 0 < size <= cfg.max_pdf_bytes:
         raise GenerationError("PDF_LIMIT")
@@ -115,7 +119,12 @@ def generate(factory, storage, claim, cfg, directory):
         if not row or row.id != aid or row.origin_claim_token != claim.token:
             raise RuntimeError("Резервирование не подтверждено")
     with path.open("rb") as file:
-        result = storage.put(key, file, content_type="application/pdf", max_bytes=cfg.max_pdf_bytes)
+        try:
+            result = storage.put(
+                key, file, content_type="application/pdf", max_bytes=cfg.max_pdf_bytes,
+            )
+        except (StorageAccessError, EmptyFileError, FileTooLargeError):
+            raise GenerationError("REJECTED") from None
     if (result.key, result.sha256, result.size_bytes, result.content_type) != (
         key, digest, size, "application/pdf",
     ):
@@ -130,9 +139,13 @@ def handle_failure(factory, claim, cfg, code, permanent=False):
         fail = partial(repository.fail, db, doc, cfg)
         if not attempt:
             return fail(code, permanent=permanent)
+        logger.warning("Документ %s, попытка %s, ошибка %s", claim.id, attempt.id, code)
         attempt.last_error_code = code
         if code == "KEY_CONFLICT":
             attempt.state, attempt.write_outcome = "BLOCKED", "KEY_CONFLICT"
+            return fail(code, permanent=True)
+        if code == "SOURCE_INVALID":
+            attempt.state = "BLOCKED"
             return fail(code, permanent=True)
         if code == "REJECTED" and not claim.candidate:
             attempt.state, attempt.write_outcome = "ABANDONED", "REJECTED"
@@ -149,6 +162,8 @@ def process(factory, storage, claim, cfg):
         with factory() as db:
             repository.locked(db, claim)
             row = repository.candidate(db, claim.id)
+            if claim.candidate:
+                checked_snapshot(db, db.get(ActDocument, claim.id))
             if not row or row.id != aid:
                 raise repository.LostClaim()
             expected = row.storage_key, row.expected_size_bytes, row.expected_sha256
@@ -167,7 +182,7 @@ def process(factory, storage, claim, cfg):
     except StorageObjectAlreadyExistsError:
         return handle_failure(factory, claim, cfg, "KEY_CONFLICT", True)
     except (EmptyFileError, FileTooLargeError):
-        return handle_failure(factory, claim, cfg, "REJECTED", True)
+        return handle_failure(factory, claim, cfg, "INVALID_ASSET_SIZE", True)
     except (Unsigned, InvalidTemplate, KeyError, ValueError, TypeError):
         return handle_failure(factory, claim, cfg, "SOURCE_INVALID", True)
     except GenerationError as exc:
@@ -184,6 +199,8 @@ def run_one(factory, storage, cfg=None):
         return claim
     try:
         with heartbeat(factory, claim, cfg):
-            return process(factory, storage, claim, cfg)
+            result = process(factory, storage, claim, cfg)
+            logger.info("Документ %s, состояние %s", claim.id, result)
+            return result
     except repository.LostClaim:
         return "LOST"

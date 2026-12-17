@@ -55,7 +55,10 @@ def retry(factory, uid, cfg):
                 or db.scalar(select(Attempt.id).where(
                     Attempt.document_id == uid, Attempt.state == "BLOCKED"))):
             return False
-        checked_snapshot(db, doc)
+        try:
+            checked_snapshot(db, doc)
+        except (AppError, KeyError, ValueError, TypeError):
+            return False
         doc.retry_cycle += 1
         doc.generation_cycle_attempts = doc.reconcile_cycle_attempts = 0
         doc.failed_at = doc.last_error_code = None

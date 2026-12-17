@@ -1,6 +1,7 @@
 """Обработчик очереди PDF."""
 
 import argparse
+import logging
 import time
 from collections import Counter
 
@@ -21,6 +22,7 @@ def main():
     args = parser.parse_args()
     if args.limit < 1:
         parser.error("Требуется положительный лимит")
+    logging.basicConfig(level=logging.INFO)
     cfg, factory, storage = DocumentSettings(), get_session_factory(), get_storage_provider()
     counts = Counter()
     while args.poll or counts["scanned"] < args.limit:

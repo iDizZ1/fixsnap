@@ -15,17 +15,28 @@ from app.modules.documents.templates import TEMPLATES
 
 def manifest(db, revision, act, document_id, issued_at, version):
     data = revision.snapshot
-    if (revision.state != "SIGNED" or not revision.signed_at
+    if (not isinstance(data, dict) or revision.state != "SIGNED" or not revision.signed_at
             or revision.kind != act.kind or data.get("kind") != act.kind
             or data.get("schema_version") != 1
-            or data.get("contract", {}).get("id") != str(act.contract_id)
+            or not isinstance(data.get("contract"), dict)
+            or data["contract"].get("id") != str(act.contract_id)
             or snapshot_digest(data) != revision.sha256):
+        raise Unsigned()
+    if act.kind == "MOVE_IN":
+        if (not isinstance(data.get("review"), dict)
+                or data["review"].get("review_id") != str(revision.review_id)):
+            raise Unsigned()
+    elif (not isinstance(data.get("checkout"), dict)
+          or data["checkout"].get("id") != str(revision.checkout_id)
+          or data["checkout"].get("contract_id") != str(act.contract_id)
+          or data.get("settlement_policy_version") != 1):
         raise Unsigned()
     signatures = db.scalars(select(ActSignature).where(
         ActSignature.revision_id == revision.id, ActSignature.revoked_at.is_(None),
     ).order_by(ActSignature.role)).all()
     people = data.get("participants", [])
-    if (len(people) != 2 or len(signatures) != 2
+    if (not isinstance(people, list) or not all(isinstance(p, dict) for p in people)
+            or len(people) != 2 or len(signatures) != 2
             or {s.role for s in signatures} != {"OWNER", "TENANT"}
             or len({s.user_id for s in signatures}) != 2
             or {(s.role, str(s.user_id)) for s in signatures}
