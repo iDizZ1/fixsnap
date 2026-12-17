@@ -203,8 +203,10 @@ class Observation(BaseModel):
 
     inventory_item_id: UUID
     id: UUID
-    maintenance_request_id: UUID
-    event_id: UUID
+    maintenance_request_id: UUID | None
+    event_id: UUID | None
+    inspection_id: UUID | None
+    inspection_event_id: UUID | None
     reported_by_user_id: UUID
     kind: ObservationKind
     condition: ItemCondition | None

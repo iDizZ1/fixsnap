@@ -102,10 +102,13 @@ def test_allowed_actions_match_policy(role, status, inventory_status) -> None:
                 ContractPermission.ADD_REVIEW_ITEM,
             })
     if status in {ContractStatus.ACTIVE, ContractStatus.CHECKOUT, ContractStatus.ARCHIVED}:
+        expected.add(ContractPermission.READ_INSPECTIONS)
         expected.add(ContractPermission.READ_MAINTENANCE)
         if role == ContractRole.TENANT:
             expected.add(ContractPermission.CANCEL_MAINTENANCE_DRAFT)
     if status == ContractStatus.ACTIVE and inventory_status == InventoryStatus.LOCKED:
+        expected.add(ContractPermission.CAPTURE_INSPECTIONS if role == ContractRole.TENANT
+                     else ContractPermission.MANAGE_INSPECTIONS)
         expected.add(ContractPermission.UPDATE_MAINTENANCE)
         expected.add(ContractPermission.MANAGE_MAINTENANCE_DRAFT if role == ContractRole.TENANT
                      else ContractPermission.RESPOND_MAINTENANCE)

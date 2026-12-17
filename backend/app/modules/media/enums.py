@@ -12,6 +12,7 @@ class TargetKind(StrEnum):
 
 
 class UploadContext(StrEnum):
+    INSPECTION = "INSPECTION"
     MAINT_BEFORE = "MAINT_BEFORE"
     MAINT_AFTER = "MAINT_AFTER"
     ORIGINAL = "ORIGINAL"

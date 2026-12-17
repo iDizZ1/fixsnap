@@ -47,6 +47,8 @@ def test_upgrade_preserves_signed_act(
         before = snapshot()
         command.upgrade(config, "0007_maintenance")
         assert snapshot() == before
+        command.upgrade(config, "head")
+        assert snapshot() == before
         command.check(config)
         connection.execute(MaintenanceRequest.__table__.insert().values(
             inventory_item_id=item, move_in_revision_id=act.id, created_by_user_id=author,
