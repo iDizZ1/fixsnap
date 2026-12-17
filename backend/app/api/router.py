@@ -5,6 +5,7 @@ from app.modules.acts.router import router as acts_router
 from app.modules.auth.router import router as auth_router
 from app.modules.checkout.router import router as checkout_router
 from app.modules.contracts.router import router as contracts_router
+from app.modules.documents.router import router as documents_router
 from app.modules.inspections.router import router as inspections_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.invitations.router import router as invitations_router
@@ -29,3 +30,5 @@ api_router.include_router(maintenance_router)
 api_router.include_router(inspections_router)
 
 api_router.include_router(checkout_router)
+
+api_router.include_router(documents_router)

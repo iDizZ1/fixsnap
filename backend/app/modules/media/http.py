@@ -28,6 +28,7 @@ _MEDIA_PATH = re.compile(
     r"contracts/[^/]+/checkout(?:/[^/]+)*|checkout-media/[^/]+/content|"
     r"contracts/[^/]+/inspections(?:/[^/]+)*|inspection-media/[^/]+/content|"
     r"contracts/[^/]+/maintenance(?:/[^/]+)*|maintenance-photos/[^/]+/content|"
+    r"contracts/[^/]+/documents(?:/[^/]+)*|"
     r"contracts/[^/]+/acts(?:/[^/]+)*|review-evidence/[^/]+/content)/?"
 )
 
