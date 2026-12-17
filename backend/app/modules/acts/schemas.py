@@ -55,7 +55,10 @@ class ActRevisionSummary(BaseModel):
     act_id: UUID
     kind: ActKind
     revision_number: int
-    review_id: UUID
+    review_id: UUID | None
+    checkout_id: UUID | None
+    checkout_version: int | None
+    finalized_checkout_version: int | None
     inventory_revision: int
     sha256: Digest
     state: ActRevisionState
@@ -73,6 +76,8 @@ class ActRevisionDetails(ActRevisionSummary):
 
 
 class ActMutationResult(BaseModel):
+    checkout_version: int | None = None
+    checkout_status: str | None = None
     act: ActRevisionDetails
     inventory_revision: int
     inventory_status: InventoryStatus

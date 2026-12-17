@@ -29,7 +29,7 @@ def mutation(db: Session) -> Iterator[None]:
 def _summary(
     act: Act, revision: ActRevision, signatures: list[ActSignature],
 ) -> schemas.ActRevisionSummary:
-    disagreements = any(
+    disagreements = revision.snapshot["has_disagreements"] if act.kind == "MOVE_OUT" else any(
         item["review_status"] == "DISAGREEMENT"
         for item in revision.snapshot["review"]["items"]
     )
@@ -44,6 +44,8 @@ def _summary(
         display = ActDisplayStatus.AWAITING_SIGNATURES
     return schemas.ActRevisionSummary(
         id=revision.id, act_id=act.id, kind=act.kind, revision_number=revision.revision_number,
+        checkout_id=revision.checkout_id, checkout_version=revision.checkout_version,
+        finalized_checkout_version=revision.finalized_checkout_version,
         review_id=revision.review_id, inventory_revision=revision.inventory_revision,
         sha256=revision.sha256, state=revision.state, display_status=display,
         has_disagreements=disagreements, created_at=revision.created_at,
@@ -65,7 +67,14 @@ def result(
     db: Session, context: repository.LockedContext, act: Act, revision: ActRevision,
 ) -> schemas.ActMutationResult:
     db.flush()
+    checkout = None
+    if revision.checkout_id:
+        from app.modules.checkout.models import Checkout
+
+        checkout = db.get(Checkout, revision.checkout_id)
     return schemas.ActMutationResult(
+        checkout_version=checkout.version if checkout else None,
+        checkout_status=checkout.status if checkout else None,
         act=_details(act, revision, repository.signatures(db, revision.id)),
         inventory_revision=context.inventory.revision, inventory_status=context.inventory.status,
         lifecycle_status=context.contract.lifecycle_status,
@@ -145,6 +154,10 @@ def require_signable(
         or snapshot_digest(revision.snapshot) != revision.sha256
     ):
         raise ActRevisionConflictError()
+    if revision.kind == "MOVE_OUT":
+        from app.modules.checkout.acts import verify
+
+        return verify(db, context, revision)
     snapshots.require_ready(db, context, revision.review_id)
     active = active_signatures(db, revision)
     if not active:
