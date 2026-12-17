@@ -15,7 +15,7 @@ from pydantic import (
 )
 
 from app.modules.inspections.config import settings
-from app.modules.inspections.enums import ComparisonStatus, FindingKind, InspectionStatus
+from app.modules.inspections.enums import ComparisonStatus, FindingKind, InspectionStatus, TaskKind
 from app.modules.inventory.enums import ItemCondition
 from app.modules.inventory.schemas import Revision, _single_line
 from app.modules.media.schemas import PhotoMetadata, UploadFields
@@ -192,3 +192,56 @@ class Card(BaseModel):
     report_sha256: str | None
     allowed_actions: list[str]
     events: list[dict]
+
+
+class CardPage(Page):
+    total: int
+    items: list[Card]
+
+
+class Task(BaseModel):
+    task_id: UUID
+    inspection_room_id: UUID
+    room_id: UUID
+    item_id: UUID | None
+    kind: TaskKind
+    sort_order: int
+    target_snapshot: dict
+    angle_key: str | None
+    baseline_photo: dict | None
+    current_photo: Photo | None
+    capture_required: bool
+    comparison_status: ComparisonStatus
+    allowed_actions: list[str]
+    note: str | None = None
+    assessed_at: datetime | None = None
+    assessed_by_user_id: UUID | None = None
+    sealed_at: datetime | None = None
+    findings: list[dict]
+    repairs: list[dict]
+
+
+class TaskDetails(Task):
+    inspection_id: UUID
+    inspection_version: int
+    history: list[dict]
+
+
+class TaskPage(Page):
+    inspection_id: UUID
+    inspection_version: int
+    total: int
+    items: list[Task]
+    progress: dict
+
+
+class Report(BaseModel):
+    report_snapshot: dict
+    report_sha256: str
+
+
+class Deleted(BaseModel):
+    inspection_id: UUID
+    inspection_version: int
+    task_id: UUID
+    id: UUID

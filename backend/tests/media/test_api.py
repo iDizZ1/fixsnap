@@ -298,6 +298,13 @@ def test_openapi_has_media_paths_and_wire_contract():
     media_paths = {path: methods for path, methods in paths.items()
                    if path.startswith(f"{BASE}/media/") or path.endswith("/photos")}
     # Новый маршрут заявок имеет отдельную версию и обязательную фазу.
+    inspection = media_paths.pop(
+        BASE + "/contracts/{contract_id}/inspections/{inspection_id}/tasks/{task_id}/photos",
+    )
+    assert set(inspection) == {"post"}
+    form = inspection["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    assert set(form["required"]) == {"file", "client_upload_id", "expected_version", "source"}
+    assert not form["additionalProperties"]
     maintenance = media_paths.pop(
         BASE + "/contracts/{contract_id}/maintenance/requests/{request_id}/photos",
     )
