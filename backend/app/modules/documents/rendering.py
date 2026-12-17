@@ -1,0 +1,138 @@
+"""Вёрстка акта из проверенных данных без сети и доступа к БД."""
+
+from datetime import datetime
+from decimal import Decimal
+from hashlib import sha256
+from importlib.resources import files
+from io import BytesIO
+from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate
+
+from app.modules.documents.exceptions import GenerationError
+from app.modules.documents.templates import FONT_SHA
+
+LABELS = {
+    "name": "Название", "category": "Категория", "condition": "Состояние",
+    "comment": "Комментарий", "agreed_comment": "Согласованный комментарий",
+    "review_status": "Согласование", "origin": "Источник", "tenant": "Позиция арендатора",
+    "owner": "Ответ владельца", "baseline": "Исходное состояние", "result": "Результат",
+    "proposed_changes": "Предложенные изменения", "decision": "Решение",
+    "city": "Город", "address_line": "Адрес", "area_m2": "Площадь, м²",
+    "residential_room_count": "Количество комнат", "timezone": "Часовой пояс",
+    "starts_on": "Начало аренды", "ends_on": "Окончание аренды", "deposit_minor": "Депозит",
+    "currency": "Валюта", "kind": "Тип", "item_id": "ID предмета", "room_id": "ID комнаты",
+    "description": "Описание", "decided_at": "Дата решения", "photos": "Фото",
+}
+ROLES = {"OWNER": "Владелец", "TENANT": "Арендатор"}
+
+
+def load_font():
+    resource = files(__package__).joinpath("fonts", "Roboto-Regular.ttf")
+    if not resource.is_file():
+        resource = files("font_roboto").joinpath("files", "Roboto-Regular.ttf")
+    raw = resource.read_bytes()
+    if sha256(raw).hexdigest() != FONT_SHA:
+        raise GenerationError("FONT_MISMATCH")
+    font = TTFont("Roboto", BytesIO(raw))
+    pdfmetrics.registerFont(font)
+    return font.face.charToGlyph
+
+
+def render_pdf(data, manifest, assets, destination, max_pages=1000):
+    glyphs = load_font()
+    zone = ZoneInfo(data["property"]["timezone"])
+    doc = SimpleDocTemplate(
+        str(destination), pagesize=A4, invariant=1, title="FixSnap",
+        leftMargin=44, rightMargin=44, topMargin=52, bottomMargin=50,
+    )
+    story = []
+
+    def stamp(value):
+        return datetime.fromisoformat(value).astimezone(zone).isoformat(timespec="seconds")
+
+    def line(value, heading=False):
+        style = ParagraphStyle(
+            "Акт", fontName="Roboto", fontSize=14 if heading else 10,
+            leading=20 if heading else 14, spaceBefore=10 if heading else 2,
+            textColor="#135962" if heading else "#182A37", splitLongWords=True,
+        )
+        safe = "".join(c if c in " \n" or glyphs.get(ord(c)) else f"[U+{ord(c):04X}]"
+                       for c in str(value))
+        story.append(Paragraph(escape(safe).replace("\n", "<br/>"), style))
+
+    def details(obj, prefix=""):
+        for key, value in sorted(obj.items()):
+            if key in {"storage_key", "content_path", "room_snapshot", "sort_order"}:
+                continue
+            label = prefix + LABELS.get(key, key)
+            if isinstance(value, dict):
+                details(value, label + " · ")
+            elif isinstance(value, list):
+                for i, element in enumerate(value, 1):
+                    if isinstance(element, dict):
+                        details(element, f"{label} {i} · ")
+                    else:
+                        line(f"{label} {i} — {element}")
+            else:
+                if value is None or value == "":
+                    value = "Не указано"
+                elif key.endswith("_minor"):
+                    value = f"{Decimal(value) / 100:.2f} ₽"
+                elif key.endswith("_at"):
+                    value = stamp(value)
+                elif isinstance(value, bool):
+                    value = "Да" if value else "Нет"
+                line(f"{label} — {value}")
+
+    line("Акт заезда", True)
+    line(f"Договор {manifest['contract_id']} · Редакция № {manifest['revision_number']}")
+    line(f"{manifest['act_revision_id']} · Подписан {stamp(manifest['signed_at'])}")
+    line("Квартира и условия аренды", True)
+    details(data["property"])
+    details(data["contract"])
+    people = {p["role"]: p for p in data["participants"]}
+    for role, p in people.items():
+        line(ROLES[role], True)
+        line(" · ".join(p.get(k) or "Не указано" for k in ("full_name", "phone_e164", "email")))
+    review = data["review"]
+    if any(item["review_status"] == "DISAGREEMENT" for item in review["items"]):
+        line("Подписан с разногласиями", True)
+    for room in review["rooms_snapshot"]:
+        line("Комната · " + room["name"], True)
+        details(room)
+        for item in review["items"]:
+            if item["room_id"] == room["room_id"]:
+                line("Разногласие" if item["review_status"] == "DISAGREEMENT" else "Предмет", True)
+                details(item)
+    line("Подтверждение кодом в FixSnap", True)
+    line(data["consent_text"])
+    for s in manifest["signatures"]:
+        role = s["role"]
+        line(f"{ROLES[role]} · {people[role]['full_name']} · {stamp(s['signed_at'])}")
+    line("Сведения о документе", True)
+    line(f"ID {manifest['document_id']} · {manifest['template_version']}")
+    line("Сформирован " + stamp(manifest["issued_at"]))
+    line("SHA-256 редакции")
+    line(manifest["source_snapshot_sha256"])
+    for index, (path, p, labels) in enumerate(assets, 1):
+        story.append(PageBreak())
+        line(f"Фото {index} · " + " · ".join(labels), True)
+        line(p["id"])
+        line(p["sha256"])
+        story.append(Image(str(path), width=470, height=550, kind="proportional", lazy=2))
+
+    def footer(canvas, page):
+        if page.page > max_pages:
+            raise GenerationError("PAGE_LIMIT")
+        canvas.setFont("Roboto", 9)
+        canvas.drawString(50, 26, "FixSnap   /   " + manifest["template_version"])
+        canvas.drawRightString(545, 26, str(page.page))
+
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return doc.page
