@@ -85,7 +85,10 @@ class State:
             raise ServiceUnavailableError() from None
         obj = self.obj
         if obj:
-            baseline.require(obj.move_in_revision_id == self.base.id)
+            baseline.require(obj.move_in_revision_id == self.base.id
+                             and obj.original_ends_on == self.end and obj.timezone == self.zone)
+        if self.lifecycle != "ACTIVE":
+            baseline.require(obj and (obj.status == "COMPLETED") == (self.lifecycle == "ARCHIVED"))
         self.planned = obj.planned_checkout_on if obj else self.end
         self.act = db.scalar(select(Act).where(Act.contract_id == contract.id,
                                               Act.kind == "MOVE_OUT"))
