@@ -8,7 +8,9 @@ from sqlalchemy import select
 
 from app.integrations.storage.base import copy_limited
 from app.integrations.storage.config import get_storage_settings
+from app.modules.checkout.models import CheckoutPhoto
 from app.modules.documents.exceptions import GenerationError
+from app.modules.inspections.models import InspectionPhoto
 from app.modules.media.models import MediaFile, MediaUpload
 from app.modules.reviews.models import ReviewEvidence
 
@@ -21,7 +23,47 @@ class Reference:
     label: str
 
 
+def baseline_ref(p, pair):
+    if p["kind"] == "REVIEW_EVIDENCE":
+        link = {"item_review_id": pair["target_snapshot"]["item_review_id"]}
+        return Reference(ReviewEvidence, p, link, "Доказательство при заезде")
+    target = "inventory_item_id" if pair["item_id"] else "inventory_room_id"
+    return Reference(MediaFile, p, {target: pair["item_id"] or pair["room_id"]},
+                     "Состояние при заезде")
+
+
+def checkout_refs(data):
+    for pair in data["pairs"]:
+        link = {"checkout_id": data["checkout"]["id"], "task_id": pair["id"]}
+        label = "Задание " + pair["id"]
+        yield Reference(CheckoutPhoto, pair["photo"], {**link, "finding_id": None}, label)
+        if pair["reference_photo"]:
+            yield baseline_ref(pair["reference_photo"], pair)
+        for finding in pair["findings"]:
+            for p in finding["evidence"]:
+                yield Reference(CheckoutPhoto, p, {**link, "finding_id": finding["id"]},
+                                "Замечание " + finding["id"])
+        for history in pair["inspections"]:
+            past = history["pair"]
+            if past["baseline_photo"]:
+                yield baseline_ref(past["baseline_photo"], past)
+            yield Reference(InspectionPhoto, past["current_photo"], {"task_id": past["task_id"]},
+                            "Промежуточный осмотр " + past["task_id"])
+        item = pair["target_snapshot"].get("item")
+        if item:
+            for block in ("baseline", "result"):
+                for p in (item[block] or {}).get("photos", []):
+                    yield Reference(MediaFile, p, {"inventory_item_id": pair["item_id"]}, label)
+            proof = (item["tenant"] or {}).get("evidence")
+            if proof:
+                yield Reference(ReviewEvidence, proof, {"item_review_id": item["item_review_id"]},
+                                label)
+
+
 def references(data):
+    if data["kind"] == "MOVE_OUT":
+        yield from checkout_refs(data)
+        return
     review = data["review"]
     for room in review["rooms_snapshot"]:
         for p in room["photos"]:

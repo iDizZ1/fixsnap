@@ -9,4 +9,7 @@ def fingerprint(version):
     ).hexdigest()
 
 
-TEMPLATES = {"move-in-v1": ("MOVE_IN", fingerprint("move-in-v1"))}
+TEMPLATES = {
+    "move-in-v1": ("MOVE_IN", fingerprint("move-in-v1")),
+    "move-out-v1": ("MOVE_OUT", fingerprint("move-out-v1")),
+}

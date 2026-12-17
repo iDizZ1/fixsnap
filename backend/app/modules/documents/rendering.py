@@ -27,6 +27,15 @@ LABELS = {
     "residential_room_count": "Количество комнат", "timezone": "Часовой пояс",
     "starts_on": "Начало аренды", "ends_on": "Окончание аренды", "deposit_minor": "Депозит",
     "currency": "Валюта", "kind": "Тип", "item_id": "ID предмета", "room_id": "ID комнаты",
+    "planned_checkout_on": "Плановая дата выезда", "original_ends_on": "Срок по договору",
+    "agreed_claim_minor": "Согласованные требования", "disputed_claim_minor": "Спорные требования",
+    "owner_claim_minor": "Требования владельца", "pending_claim_minor": "На рассмотрении",
+    "refund_minor": "Расчётный возврат", "applied_deduction_minor": "Согласованное удержание",
+    "agreed_excess_minor": "Превышение над депозитом", "owner_position": "Позиция владельца",
+    "tenant_position": "Позиция арендатора", "findings": "Замечание", "history": "Обслуживание",
+    "inspections": "Осмотр", "reference_photo": "До", "photo": "После",
+    "target_snapshot": "На момент заезда", "disagreement_reason": "Причина разногласия",
+    "tenant_review": "Оценка арендатора", "owner_review": "Оценка владельца",
     "description": "Описание", "decided_at": "Дата решения", "photos": "Фото",
 }
 ROLES = {"OWNER": "Владелец", "TENANT": "Арендатор"}
@@ -90,7 +99,7 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
                     value = "Да" if value else "Нет"
                 line(f"{label} — {value}")
 
-    line("Акт заезда", True)
+    line("Акт заезда" if data["kind"] == "MOVE_IN" else "Акт выезда", True)
     line(f"Договор {manifest['contract_id']} · Редакция № {manifest['revision_number']}")
     line(f"{manifest['act_revision_id']} · Подписан {stamp(manifest['signed_at'])}")
     line("Квартира и условия аренды", True)
@@ -100,16 +109,35 @@ def render_pdf(data, manifest, assets, destination, max_pages=1000):
     for role, p in people.items():
         line(ROLES[role], True)
         line(" · ".join(p.get(k) or "Не указано" for k in ("full_name", "phone_e164", "email")))
-    review = data["review"]
-    if any(item["review_status"] == "DISAGREEMENT" for item in review["items"]):
-        line("Подписан с разногласиями", True)
-    for room in review["rooms_snapshot"]:
-        line("Комната · " + room["name"], True)
-        details(room)
-        for item in review["items"]:
-            if item["room_id"] == room["room_id"]:
-                line("Разногласие" if item["review_status"] == "DISAGREEMENT" else "Предмет", True)
-                details(item)
+    if data["kind"] == "MOVE_IN":
+        review = data["review"]
+        if any(item["review_status"] == "DISAGREEMENT" for item in review["items"]):
+            line("Подписан с разногласиями", True)
+        for room in review["rooms_snapshot"]:
+            line("Комната · " + room["name"], True)
+            details(room)
+            for item in review["items"]:
+                if item["room_id"] == room["room_id"]:
+                    disputed = item["review_status"] == "DISAGREEMENT"
+                    line("Разногласие" if disputed else "Предмет", True)
+                    details(item)
+    else:
+        line("Основание · акт заезда", True)
+        line(data["move_in_revision_id"])
+        line(data["move_in_sha256"])
+        details(data["checkout"])
+        if data["has_disagreements"]:
+            line("Подписан с разногласиями", True)
+        for number, pair in enumerate(data["pairs"], 1):
+            line(f"Сравнение {number} · {pair['target_snapshot']['room']['name']}", True)
+            if not pair["reference_photo"]:
+                line("Нет исходного снимка для сравнения")
+            details(pair)
+        line("Расчёт депозита", True)
+        line(f"Версия правил {data['settlement_policy_version']}")
+        details(data["settlement"])
+        line("Расчётный возврат не подтверждает перевод средств. "
+             "Превышение указано для информации и не устанавливает долг.")
     line("Подтверждение кодом в FixSnap", True)
     line(data["consent_text"])
     for s in manifest["signatures"]:

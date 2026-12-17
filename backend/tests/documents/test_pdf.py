@@ -4,7 +4,7 @@ from app.modules.documents.rendering import render_pdf
 
 
 def test_immutable_pdf(tmp_path):
-    data = dict(property=dict(timezone="Europe/Moscow", city="Орёл"),
+    data = dict(kind="MOVE_IN", property=dict(timezone="Europe/Moscow", city="Орёл"),
                 contract=dict(deposit_minor=12345), participants=[],
                 review=dict(items=[], rooms_snapshot=[dict(room_id="1", name="Кухня")]),
                 consent_text="<a> & " + "Длинный текст " * 500)

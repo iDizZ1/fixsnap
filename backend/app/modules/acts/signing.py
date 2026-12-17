@@ -73,9 +73,8 @@ def sign_act(
                     finalize(db, context, revision, now)
                 else:
                     _finalize_move_in(db, context, revision, now)
-                if act.kind == "MOVE_IN":
-                    db.flush()
-                    sources.enqueue_signed_act(db, revision.id)
+                db.flush()
+                sources.enqueue_signed_act(db, revision.id)
             return service.result(db, context, act, revision)
     except IntegrityError as error:
         # Индекс БД остаётся последней защитой при записи из другого сервиса.
