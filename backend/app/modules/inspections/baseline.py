@@ -81,6 +81,11 @@ def _references(files, candidates, target, seen):
                 and photo.sha256 == meta["sha256"] == entry.expected_sha256
                 and entry.reserved_size_bytes == photo.size_bytes
                 and photo.storage_key == entry.storage_key)
+        if kind == "ORIGINAL":
+            require(entry.context == "ORIGINAL" and entry.target_id == target)
+        else:
+            require(entry.review_id == photo.review_id)
+            require(entry.context == photo.context)
         if key in seen:
             require(seen[key] == target)
             continue

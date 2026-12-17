@@ -167,7 +167,7 @@ class View:
             item_id=task.inventory_item_id, kind=task.kind, sort_order=task.sort_order,
             target_snapshot=task.target_snapshot, angle_key=task.angle_key,
             baseline_photo=task.baseline_photo_snapshot,
-            current_photo=photo_data(p).model_dump() if visible else None,
+            current_photo=photo_data(p).model_dump(mode="json") if visible else None,
             capture_required=p is None, allowed_actions=self.actions(task),
             comparison_status="PENDING", findings=[], repairs=self.repairs[task.inventory_item_id],
         )
@@ -175,7 +175,8 @@ class View:
             result.update(self.assessment(p), sealed_at=p.sealed_at)
         if history:
             result["history"] = [
-                dict(photo=photo_data(old).model_dump(), sealed_at=old.sealed_at,
+                dict(photo=photo_data(old).model_dump(mode="json"),
+                     sealed_at=old.sealed_at,
                      superseded_at=old.superseded_at, **self.assessment(old))
                 for old in self.previous[task.id]
             ]
@@ -194,7 +195,8 @@ class View:
         reason = next((e.payload["reason"] for e in reversed(self.events)
                        if e.event_type == "RETAKE_REQUESTED"), None)
         return schemas.Card.model_validate(dict(
-            **{c.name: getattr(obj, c.name) for c in Inspection.__table__.columns},
+            **{c.name: getattr(obj, c.name) for c in Inspection.__table__.columns
+               if c.name in schemas.Card.model_fields},
             inspection_id=obj.id, inspection_version=obj.version, rooms=rooms, events=events,
             progress=progress(pairs), last_retake_reason=reason, allowed_actions=self.actions(),
             is_overdue=obj.status in ("REQUESTED", "IN_PROGRESS")

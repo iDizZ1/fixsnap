@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from sqlalchemy import func, select
 
 from app.core.exceptions import InvalidStateError, NotFoundError
-from app.modules.inspections import baseline, comparison
+from app.modules.inspections import baseline, comparison, reports
 from app.modules.inspections import repository as repo
 from app.modules.inspections.exceptions import AlreadyOpen, NotReady
 from app.modules.inspections.models import Inspection, InspectionEvent
@@ -120,6 +120,13 @@ def mutate(db, actor, contract, iid, action, body, task_id=None, media_id=None):
             comparison.assess(db, view, task, body)
         elif action == "RETAKE":
             event(db, obj, actor, "RETAKE_REQUESTED", now, **comparison.retake(view, body))
+        elif action == "COMPLETE":
+            ready(db, view)
+            # Статус и снимок отчёта с хешем сохраняются одним UPDATE.
+            with db.no_autoflush:
+                reports.finalize(view, body)
+            final = event(db, obj, actor, "COMPLETED", now, report_sha256=obj.report_sha256)
+            reports.observe(db, view, final, body)
         elif action == "CANCEL":
             for p in view.current.values():
                 if not p.sealed_at:
