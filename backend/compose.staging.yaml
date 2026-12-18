@@ -1,0 +1,102 @@
+name: fixsnap-staging
+
+x-backend: &backend
+  image: fixsnap-backend:${STAGING_IMAGE_SHA:?Set STAGING_IMAGE_SHA}
+  pull_policy: never
+  env_file: .env.staging
+  environment:
+    STAGING_IMAGE_SHA: ${STAGING_IMAGE_SHA:?Set STAGING_IMAGE_SHA}
+    POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+    POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+    STORAGE_LOCAL_ROOT: /var/lib/fixsnap/files
+    STAGING_PROXY_IP: ${STAGING_PROXY_IP:-172.30.91.10}
+  networks: [data]
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -p 5432 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    build:
+      context: .
+      labels:
+        org.opencontainers.image.revision: ${STAGING_IMAGE_SHA:?Set STAGING_IMAGE_SHA}
+    command: ["python", "-m", "app.scripts.staging", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["python", "-m", "app.scripts.staging", "api"]
+    tmpfs:
+      - /tmp:mode=1777
+      - /run/fixsnap-otp:uid=10001,gid=10001,mode=0700,size=1m,nosuid,nodev,noexec
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - files:/var/lib/fixsnap/files
+    networks: [data, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=7).close()"]
+      interval: 5s
+      timeout: 8s
+      retries: 12
+
+  documents:
+    <<: *backend
+    init: true
+    command: ["python", "-m", "app.scripts.staging", "documents"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - files:/var/lib/fixsnap/files
+
+  proxy:
+    image: caddy:2
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${STAGING_HTTPS_PORT:-8443}:8443/tcp"
+    volumes:
+      - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks:
+      edge:
+        ipv4_address: ${STAGING_PROXY_IP:-172.30.91.10}
+
+networks:
+  data:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: ${STAGING_EDGE_SUBNET:-172.30.91.0/24}
+
+volumes:
+  postgres_data:
+  files:
+  caddy_data:

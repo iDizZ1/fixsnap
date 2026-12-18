@@ -1,0 +1,18 @@
+{
+    admin off
+    auto_https disable_redirects
+    default_sni 127.0.0.1
+    servers {
+        protocols h1 h2
+    }
+}
+
+https://127.0.0.1:8443 {
+    tls internal
+
+    handle /api/v1/* {
+        reverse_proxy api:8000
+    }
+
+    respond 404
+}
