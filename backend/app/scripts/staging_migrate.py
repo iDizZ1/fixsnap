@@ -1,6 +1,5 @@
 """Применение и проверка единственной ветви миграций."""
 
-from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -8,6 +7,7 @@ from alembic.util.exc import CommandError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from alembic import command
 from app.db.session import get_engine
 
 

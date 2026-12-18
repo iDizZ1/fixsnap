@@ -47,6 +47,9 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "app.scripts.staging", "api"]
+    tmpfs:
+      - /tmp:mode=1777
+      - /run/fixsnap-otp:uid=10001,gid=10001,mode=0700,size=1m,nosuid,nodev,noexec
     depends_on:
       migrate:
         condition: service_completed_successfully

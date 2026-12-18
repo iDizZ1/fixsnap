@@ -23,6 +23,8 @@ _SECRET = re.compile(r"[0-9a-f]{64}")
 def validate() -> StorageSettings:
     settings = Settings()
     auth = AuthSettings()
+    if auth.otp_provider != "test_mailbox" or str(auth.test_mailbox_root) != "/run/fixsnap-otp":
+        raise ValueError("Стенду требуется тестовая доставка в выделенном tmpfs")
     invitations = InvitationSettings()
     storage = StorageSettings()
     DocumentSettings()
