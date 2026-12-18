@@ -39,7 +39,8 @@ def validate() -> StorageSettings:
         invitations.rate_limit_secret.get_secret_value(),
     )
     if len(set(secrets)) != len(secrets) or any(
-        not _SECRET.fullmatch(key) or len(set(key)) < 8 for key in secrets
+        not _SECRET.fullmatch(key) or len(set(key)) < 8 or key[:32] == key[32:]
+        for key in secrets
     ):
         raise ValueError("Задайте шесть разных случайных значений по 32 байта в hex")
     database = make_url(settings.database_url.get_secret_value())
