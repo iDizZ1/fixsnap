@@ -77,6 +77,82 @@ python -m app.scripts.notifications retry <delivery-id>
 предыдущую версию приложения с сохранением таблиц. Откат самой миграции
 удаляет карточки и историю локальной доставки.
 
+## Фоновые процессы
+
+Основная команда для надзора работает из установленного пакета.
+`--once` выполняет одну пачку, `--poll` обрабатывает очередь непрерывно,
+`--stats` возвращает текущие счётчики без изменений БД. Предел пачки
+задаётся через `--limit` (по умолчанию 20), отдельный дедлайн через
+`--timeout` (по умолчанию 600 секунд), пауза через `--interval`.
+
+| Задача | Имя для `app.scripts.background_workers` | Пауза по умолчанию |
+| --- | --- | --- |
+| Рендер и восстановление очереди PDF | `documents` | 2 с |
+| Локальная имитация доставки | `notifications --stub` | 2 с |
+| Очистка журнала и объектов Media | `media-cleanup` | 60 с |
+| Закрытие подтверждённых отказов записи PDF | `document-cleanup` | 300 с |
+| Истечение приглашений и очистка их счётчиков | `invitations` | 60 с |
+| Очистка просроченных login challenge, сессий и счётчиков Auth | `auth-cleanup` | 300 с |
+| Напоминания о выезде по часовому поясу квартиры | `checkout-reminders` | 300 с между обходами |
+
+Запуск из PowerShell или Linux с активным окружением:
+
+```text
+python -m app.scripts.background_workers documents --poll
+python -m app.scripts.background_workers media-cleanup --once --limit 20
+python -m app.scripts.background_workers invitations --stats
+```
+
+Для уведомлений дополнительно укажите `--stub` и параметры локального
+stub из раздела «Уведомления». Для разовой диагностики Media используйте
+`python -m app.scripts.cleanup_media --dry-run`. Для PDF доступны
+`python -m app.scripts.documents stats` и
+`python -m app.scripts.documents cleanup --dry-run`. Полный ручной обход
+напоминаний запускайте через `python -m app.scripts.notifications remind-checkout`.
+
+### Надзор на Linux
+
+Установите тот же пакет и версию, что у API, в `/opt/fixsnap/venv`.
+Настройте системного пользователя `fixsnap`, миграции и файл
+`/etc/fixsnap/backend.env` с теми же БД и общим приватным хранилищем,
+которые использует API. Для локального хранилища задайте абсолютный путь
+`STORAGE_LOCAL_ROOT` за пределами временных каталогов. Установите шаблон
+из `ops/systemd/fixsnap-worker@.service` в `/etc/systemd/system/`.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now fixsnap-worker@{documents,media-cleanup,document-cleanup,invitations,auth-cleanup,checkout-reminders}.service
+journalctl -u fixsnap-worker@documents.service -f
+```
+
+В dev/test при необходимости установите отдельный drop-in
+`ops/systemd/fixsnap-worker@notifications.service.d/stub.conf`, включите
+локальный stub в окружении, перечитайте unit-файлы и запустите
+`fixsnap-worker@notifications.service`. Для ручной проверки на Windows
+используйте `--once`, а для длительного запуска используйте `--poll` под
+доступным системным диспетчером процессов.
+
+### Диагностика и восстановление
+
+- Журнал содержит `worker_batch` со счётчиками `metrics`, количеством
+  ошибок `errors` и временем `last_success_at`. Следите за ростом
+  `backlog`, `due`, `failed` и `expired_leases`, а также за повторяющимися
+  `worker_error`. Для напоминаний отчёт показывает объём обхода
+  `active_contracts`, поскольку до записи события отдельной очереди нет.
+- Для `--once` и `--stats` код 0 означает успешное выполнение,
+  код 1 — ошибку пачки или операций в ней, код 2 — ошибку параметров.
+  При сбое БД `--poll` ждёт интервал и пробует снова. Транзакции
+  worker ограничены таймаутами PostgreSQL на запрос и ожидание блокировки.
+- При SIGINT/SIGTERM надзор перестаёт брать новые пачки и даёт текущей
+  до 20 секунд на завершение. Если дедлайн исчерпан, дочерний процесс
+  останавливается. Перезапустите unit обычным `systemctl restart`.
+  Media, PDF и уведомления подбирают задачи после истечения lease.
+  Повтор обхода напоминаний использует тот же ключ для договора и локальной даты.
+- При проблемах со storage проверьте доступ тем же пользователем, что запускает
+  API и worker. Очистка Media сверяет ссылки и исход записи. Очистка Documents
+  закрывает записи с подтверждённым отказом, сохраняя READY и неподтверждённые
+  объекты. Решения об удалении при неизвестном исходе требуют сверки журнала.
+
 ## Проверка
 
 - Swagger: http://127.0.0.1:8000/docs
