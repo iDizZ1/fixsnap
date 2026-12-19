@@ -36,6 +36,9 @@ def test_routes_and_signed_inventory(active, db_session, media_client, storage):
     q = root + "/" + draft.json()["id"]
     assert client.get(q, headers=owner).status_code == 404
     assert client.get(root, headers=owner).json()["total"] == 0
+    inbox = "/api/v1/notifications/"
+    assert all(not n["event_type"].startswith("MAINTENANCE") for n in
+               client.get(inbox, headers=owner).json()["items"])
     patch = {"description": "Не работает", "expected_version": 1}
     assert client.patch(q, headers=tenant, json=patch).json()["version"] == 2
     error = client.patch(q, headers=tenant, json=patch)
@@ -75,6 +78,12 @@ def test_routes_and_signed_inventory(active, db_session, media_client, storage):
     assert storage.opened_streams[-1].closed
     assert command("respond", owner, 6, owner_response="NOT_MY_CASE", comment="Отказ") == "OPEN"
     command("comments", tenant, 7, comment="Уточнение")
+    owner_notices = client.get(inbox, headers=owner).json()["items"]
+    tenant_notices = client.get(inbox, headers=tenant).json()["items"]
+    [published] = [n for n in owner_notices if n["event_type"] == "MAINTENANCE_PUBLISHED"]
+    [answer] = [n for n in tenant_notices if n["event_type"] == "MAINTENANCE_ANSWERED"]
+    assert published["target"]["path"] == answer["target"]["path"] == q
+    assert "Отказ" not in answer["message"]
     assert command("repair-option", tenant, 8, repair_option="SELF_REPAIR") == "IN_PROGRESS"
     photo(9, "AFTER", owner)
     assert command("resolve", owner, 10, result_kind="REPAIRED", result_condition="GOOD",

@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import InvalidStateError, NotFoundError, ServiceUnavailableError
+from app.modules.contracts.enums import ContractRole
 from app.modules.contracts.permissions import require_contract_permission
 from app.modules.inventory import revisions
 from app.modules.inventory.enums import InventoryStatus, ItemCondition
@@ -19,6 +20,7 @@ from app.modules.media.enums import TargetKind, UploadContext
 from app.modules.media.exceptions import MediaQuotaError
 from app.modules.media.models import MediaUpload
 from app.modules.media.repository import Target
+from app.modules.notifications import events as notifications
 from app.modules.reviews import repository, service
 from app.modules.reviews.enums import ReviewOrigin, ReviewStatus, RoundState
 from app.modules.reviews.exceptions import RoundConflictError
@@ -214,6 +216,10 @@ class ReviewUpload:
             item_review_id=position.id, review_id=review.id, context=self.context, **data,
         )
         db.add(photo)
+        notifications.publish(
+            db, notifications.EventType.REVIEW_RESPONSE_REQUIRED, self.target.contract_id,
+            review.id, role=ContractRole.OWNER, actor_id=self.actor_id, key=str(position.id),
+        )
         return photo
 
     def result(self, entry: MediaUpload, photo: ReviewEvidence | None) -> EvidenceResult:

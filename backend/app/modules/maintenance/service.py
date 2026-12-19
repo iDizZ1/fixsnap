@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import InvalidStateError, NotFoundError, PermissionDeniedError
+from app.modules.contracts.enums import ContractRole
 from app.modules.contracts.permissions import ContractPermission as Permission
 from app.modules.maintenance import repository as repo
 from app.modules.maintenance import schemas as dto
@@ -29,6 +30,7 @@ from app.modules.maintenance.rules import choices
 from app.modules.media.enums import WriteOutcome
 from app.modules.media.repository import get_journal_for_photo
 from app.modules.media.service import queue_cleanup
+from app.modules.notifications import events as notifications
 
 
 @contextmanager
@@ -240,5 +242,17 @@ def mutate(db: Session, actor: UUID, contract: UUID, request_id: UUID,
                 event, comment = EventType.CLOSED, body.comment
             case _:
                 raise InvalidStateError()
-        record(db, ticket, actor, event, previous, now, payload, comment)
+        entry = record(db, ticket, actor, event, previous, now, payload, comment)
+        if event == EventType.SUBMITTED:
+            notifications.publish(
+                db, notifications.EventType.MAINTENANCE_PUBLISHED, contract, ticket.id,
+                role=ContractRole.OWNER, actor_id=actor, key=str(entry.id),
+            )
+        elif ctx.role == ContractRole.OWNER and event in (
+            EventType.OWNER_RESPONDED, EventType.COMMENT_ADDED,
+        ):
+            notifications.publish(
+                db, notifications.EventType.MAINTENANCE_ANSWERED, contract, ticket.id,
+                role=ContractRole.TENANT, actor_id=actor, key=str(entry.id),
+            )
         return details(db, ctx, ticket, item)

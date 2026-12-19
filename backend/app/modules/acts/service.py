@@ -14,6 +14,7 @@ from app.modules.acts.exceptions import ActFrozenError, ActRevisionConflictError
 from app.modules.acts.models import Act, ActRevision, ActSignature
 from app.modules.acts.security import snapshot_digest
 from app.modules.inventory import revisions
+from app.modules.notifications import events as notifications
 
 
 @contextmanager
@@ -127,6 +128,10 @@ def prepare_move_in(
             state=ActRevisionState.PREPARED,
         )
         db.add(revision)
+        notifications.publish(
+            db, notifications.EventType.ACT_READY_FOR_SIGNATURE, contract_id, revision.id,
+            actor_id=actor_id,
+        )
         return result(db, context, act, revision)
 
 

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from sqlalchemy import func, select
 
 from app.core.exceptions import InvalidStateError, NotFoundError
+from app.modules.contracts.enums import ContractRole
 from app.modules.inspections import baseline, comparison, reports
 from app.modules.inspections import repository as repo
 from app.modules.inspections.exceptions import AlreadyOpen, NotReady
@@ -13,6 +14,7 @@ from app.modules.inventory.revisions import lock_inventory_for_action
 from app.modules.media.enums import WriteOutcome
 from app.modules.media.repository import get_journal_for_photo
 from app.modules.media.service import queue_cleanup
+from app.modules.notifications import events as notifications
 
 
 @contextmanager
@@ -46,6 +48,10 @@ def create(db, actor, contract, body):
         now = db.scalar(select(func.clock_timestamp()))
         obj = baseline.build(db, inventory, actor, body, now)
         event(db, obj, actor, "REQUESTED", now, room_ids=list(map(str, body.room_ids)))
+        notifications.publish(
+            db, notifications.EventType.INSPECTION_REQUESTED, contract, obj.id,
+            role=ContractRole.TENANT, actor_id=actor,
+        )
         return repo.View(db, obj, actor).card()
 
 

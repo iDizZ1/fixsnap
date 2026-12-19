@@ -14,6 +14,7 @@ from app.modules.inventory.enums import ItemCondition
 
 EXPECTED_TABLES = {
     "act_documents", "document_storage_attempts",
+    "notification_events", "user_notifications", "notification_deliveries",
     "checkouts", "checkout_tasks", "checkout_events", "checkout_photos", "checkout_findings",
     "inspections", "inspection_rooms", "inspection_tasks",
     "inspection_events", "inspection_photos", "inspection_findings",

@@ -45,6 +45,7 @@ from app.modules.invitations.security import (
     hash_token,
     make_code_hmac,
 )
+from app.modules.notifications import events as notifications
 from app.modules.users.models import User
 
 _SECRET_CONSTRAINTS = {
@@ -347,6 +348,10 @@ def accept(
             invitation.status = Status.ACCEPTED
             invitation.accepted_by_user_id = actor.id
             invitation.accepted_at = now
+            notifications.publish(
+                db, notifications.EventType.INVITATION_ACCEPTED, contract.id, invitation.id,
+                role=ContractRole.OWNER, actor_id=actor.id,
+            )
             return InvitationAccepted(
                 invitation_id=invitation.id,
                 contract_id=contract.id,

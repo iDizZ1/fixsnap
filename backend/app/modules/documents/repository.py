@@ -6,8 +6,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
+from app.modules.acts.models import Act, ActRevision
 from app.modules.documents.models import ActDocument as Document
 from app.modules.documents.models import DocumentStorageAttempt as Attempt
+from app.modules.notifications import events as notifications
 
 
 class LostClaim(Exception):
@@ -99,4 +101,9 @@ def publish(factory, claim, aid):
         doc.state, doc.final_attempt_id, doc.last_error_code = "READY", aid, None
         doc.ready_at = attempt.confirmed_at = clock(db)
         attempt.state, attempt.write_outcome = "REFERENCED", "CONFIRMED"
+        contract_id = db.execute(
+            select(Act.contract_id).join(ActRevision, ActRevision.act_id == Act.id)
+            .where(ActRevision.id == doc.act_revision_id),
+        ).scalar_one()
+        notifications.publish(db, notifications.EventType.PDF_READY, contract_id, doc.id)
     return "READY"
