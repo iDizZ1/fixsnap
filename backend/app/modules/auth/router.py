@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.integrations.otp.base import OtpProvider
 from app.integrations.otp.fake import FakeOtpProvider
-from app.integrations.otp.mailbox import TestMailboxProvider
 from app.modules.auth.config import AuthSettings
 from app.modules.auth.dependencies import (
     AuthContext,
@@ -40,10 +39,7 @@ ConfiguredAuth = Annotated[AuthSettings, Depends(get_configured_auth_settings)]
 Database = Annotated[Session, Depends(get_db)]
 
 
-def get_otp_provider(settings: ConfiguredAuth) -> OtpProvider:
-    if settings.otp_provider == "test_mailbox":
-        assert settings.test_mailbox_root is not None
-        return TestMailboxProvider(settings.test_mailbox_root, settings.test_mailbox_aliases)
+def get_otp_provider(_settings: ConfiguredAuth) -> OtpProvider:
     return FakeOtpProvider()
 
 
