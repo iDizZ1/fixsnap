@@ -1,0 +1,146 @@
+name: fixsnap-staging
+
+x-backend: &backend
+  image: ${FIXSNAP_IMAGE:-fixsnap-backend:staging}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=768m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  mem_limit: 1g
+  pids_limit: 128
+  cpus: 2
+  environment:
+    DEPLOY_ENABLED: "true"
+    DEPLOY_HOST: ${STAGING_DOMAIN:?Укажите STAGING_DOMAIN}
+    DATABASE_URL: ${DATABASE_URL:?Укажите DATABASE_URL}
+    DATABASE_POOL_SIZE: "4"
+    DATABASE_MAX_OVERFLOW: "2"
+    DATABASE_POOL_TIMEOUT: "5"
+    AUTH_ENV: production
+    AUTH_OTP_PROVIDER: fake
+    AUTH_ALLOW_FAKE_OTP_IN_PRODUCTION: ${AUTH_ALLOW_FAKE_OTP_IN_PRODUCTION:-false}
+    AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Укажите AUTH_JWT_SECRET}
+    AUTH_OTP_HMAC_SECRET: ${AUTH_OTP_HMAC_SECRET:?Укажите AUTH_OTP_HMAC_SECRET}
+    AUTH_RATE_LIMIT_SECRET: ${AUTH_RATE_LIMIT_SECRET:?Укажите AUTH_RATE_LIMIT_SECRET}
+    INVITATION_CODE_HMAC_SECRET: ${INVITATION_CODE_HMAC_SECRET:?Укажите INVITATION_CODE_HMAC_SECRET}
+    INVITATION_RATE_LIMIT_SECRET: ${INVITATION_RATE_LIMIT_SECRET:?Укажите INVITATION_RATE_LIMIT_SECRET}
+    INVITATION_LINK_BASE_URL: https://${STAGING_DOMAIN}
+    STORAGE_BACKEND: local
+    STORAGE_LOCAL_ROOT: /var/lib/fixsnap/storage
+    STORAGE_IMAGE_MAX_BYTES: "10485760"
+    MEDIA_RECEIVE_TIMEOUT_SECONDS: "60"
+    NOTIFICATIONS_STUB_ENABLED: ${NOTIFICATIONS_STUB_ENABLED:-true}
+  volumes:
+    - storage:/var/lib/fixsnap/storage
+  networks: [backend]
+  restart: unless-stopped
+  stop_grace_period: 35s
+
+x-after-migrations: &after-migrations
+  db:
+    condition: service_healthy
+  migrate:
+    condition: service_completed_successfully
+
+x-worker: &worker
+  <<: *backend
+  depends_on: *after-migrations
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: fixsnap_staging
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Укажите POSTGRES_ADMIN_PASSWORD}
+      FIXSNAP_DB_PASSWORD: ${FIXSNAP_DB_PASSWORD:?Укажите FIXSNAP_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./ops/postgres/01-staging-role.sh:/docker-entrypoint-initdb.d/01-staging-role.sh:ro
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 768m
+    shm_size: 128m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$FIXSNAP_DB_PASSWORD"
+          psql -h 127.0.0.1 -U fixsnap -d fixsnap_staging -Atqc 'SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 45s
+
+  migrate:
+    <<: *backend
+    command: [python, -m, app.scripts.staging_migrate]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *backend
+    command:
+      - python
+      - -m
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${STAGING_PROXY_IP:-172.30.94.2}
+      - --no-access-log
+      - --limit-concurrency
+      - "32"
+      - --timeout-graceful-shutdown
+      - "30"
+    depends_on: *after-migrations
+    networks: [backend, edge]
+
+  documents:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, documents, --poll]
+    mem_limit: 3g
+  notifications:
+    <<: *worker
+    # Можно исключить профиль, если локальная имитация выключена.
+    profiles: [notification-stub]
+    command: [python, -m, app.scripts.background_workers, notifications, --poll, --stub]
+  media-cleanup:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, media-cleanup, --poll]
+  document-cleanup:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, document-cleanup, --poll]
+  invitations:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, invitations, --poll]
+  auth-cleanup:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, auth-cleanup, --poll]
+  checkout-reminders:
+    <<: *worker
+    command: [python, -m, app.scripts.background_workers, checkout-reminders, --poll]
+
+networks:
+  backend:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: ${STAGING_EDGE_SUBNET:-172.30.94.0/28}
+
+volumes:
+  postgres:
+  storage:
