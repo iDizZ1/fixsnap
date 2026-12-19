@@ -97,3 +97,12 @@ def test_rejects_missing_secrets_and_fake_in_production(auth_settings: AuthSetti
         AuthSettings(env="test", otp_provider="fake", jwt_secret="")
     with pytest.raises(ValidationError, match="Тестовый провайдер"):
         AuthSettings.model_validate(auth_settings.model_dump() | {"env": "production"})
+
+
+def test_fake_in_production_requires_explicit_opt_in(auth_settings: AuthSettings) -> None:
+    values = auth_settings.model_dump() | {
+        "env": "production", "allow_fake_otp_in_production": True,
+    }
+    assert AuthSettings.model_validate(values).allows_fake_provider()
+    with pytest.raises(ValidationError, match="Тестовый провайдер"):
+        AuthSettings.model_validate(values | {"env": "disabled"})

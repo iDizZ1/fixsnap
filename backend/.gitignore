@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.staging.example
 .venv/
 __pycache__/
 *.py[cod]
@@ -17,3 +18,7 @@ test-results/
 
 /build/
 /dist/
+
+# Сертификаты и закрытые эксплуатационные файлы стенда.
+/ops/tls/
+/.staging/

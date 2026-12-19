@@ -51,6 +51,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 def auth_settings() -> AuthSettings:
     return AuthSettings(
         env="test",
+        allow_fake_otp_in_production=False,
         otp_provider="fake",
         jwt_secret="j" * 32,
         otp_hmac_secret="o" * 32,

@@ -167,6 +167,7 @@ def test_stub_is_explicit_and_local(monkeypatch):
     config.stub_enabled.cache_clear()
     try:
         monkeypatch.setenv("AUTH_ENV", "development")
+        monkeypatch.setenv("AUTH_ALLOW_FAKE_OTP_IN_PRODUCTION", "false")
         monkeypatch.setenv("NOTIFICATIONS_STUB_ENABLED", "false")
         assert not config.stub_enabled()
         config.stub_enabled.cache_clear()
@@ -175,6 +176,9 @@ def test_stub_is_explicit_and_local(monkeypatch):
         config.stub_enabled.cache_clear()
         monkeypatch.setenv("AUTH_ENV", "production")
         assert not config.stub_enabled()
+        config.stub_enabled.cache_clear()
+        monkeypatch.setenv("AUTH_ALLOW_FAKE_OTP_IN_PRODUCTION", "true")
+        assert config.stub_enabled()
     finally:
         config.stub_enabled.cache_clear()
 

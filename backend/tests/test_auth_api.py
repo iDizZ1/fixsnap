@@ -180,6 +180,7 @@ def test_missing_settings_fail_closed(monkeypatch) -> None:
 
 def test_production_startup_rejects_fake(monkeypatch, auth_settings) -> None:
     monkeypatch.setenv("AUTH_ENV", "production")
+    monkeypatch.setenv("AUTH_ALLOW_FAKE_OTP_IN_PRODUCTION", "false")
     monkeypatch.setenv("AUTH_OTP_PROVIDER", "fake")
     for field in ("jwt_secret", "otp_hmac_secret", "rate_limit_secret"):
         secret = getattr(auth_settings, field).get_secret_value()

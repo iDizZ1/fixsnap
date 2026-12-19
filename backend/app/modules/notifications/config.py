@@ -17,4 +17,4 @@ class NotificationSettings(BaseSettings):
 
 @lru_cache
 def stub_enabled() -> bool:
-    return NotificationSettings().stub_enabled and AuthEnvironment().env in {"development", "test"}
+    return NotificationSettings().stub_enabled and AuthEnvironment().allows_fake_provider()
