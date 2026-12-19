@@ -47,7 +47,7 @@ class Claim:
     attempts: int
 
 
-def _eligible():
+def eligible():
     now = func.clock_timestamp()
     return or_(
         and_(MediaUpload.state == UploadState.PENDING, MediaUpload.lease_until <= now),
@@ -62,7 +62,7 @@ def _eligible():
 def candidates(factory: Callable[[], Session], limit: int) -> list[UUID]:
     with factory() as db:
         return list(db.scalars(
-            select(MediaUpload.id).where(_eligible(), ~MediaUpload.cleanup_blocked)
+            select(MediaUpload.id).where(eligible(), ~MediaUpload.cleanup_blocked)
             .order_by(func.coalesce(MediaUpload.next_cleanup_at, MediaUpload.lease_until),
                       MediaUpload.id)
             .limit(limit),
@@ -72,7 +72,7 @@ def candidates(factory: Callable[[], Session], limit: int) -> list[UUID]:
 def _claim(factory: Callable[[], Session], settings: MediaSettings) -> Claim | None:
     with factory() as db, db.begin():
         entry = db.scalar(
-            select(MediaUpload).where(_eligible(), ~MediaUpload.cleanup_blocked)
+            select(MediaUpload).where(eligible(), ~MediaUpload.cleanup_blocked)
             .order_by(func.coalesce(MediaUpload.next_cleanup_at, MediaUpload.lease_until),
                       MediaUpload.id)
             .limit(1).with_for_update(skip_locked=True, of=MediaUpload),

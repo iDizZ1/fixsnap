@@ -238,18 +238,19 @@ def revoke(
         return _details(invitation, now)
 
 
-def expire_invitations(db: Session, now: datetime) -> int:
+def expire_invitations(db: Session, now: datetime, *, limit: int | None = None) -> int:
     """Фиксирует истечение в том же порядке блокировок, что и выдача."""
     with _write(db):
-        contract_ids = list(db.scalars(
-            select(ContractInvitation.contract_id).where(
-                ContractInvitation.status == Status.PENDING,
-                ContractInvitation.expires_at <= now,
-            ).order_by(ContractInvitation.contract_id),
-        ))
+        query = (
+            select(Contract.id).join(ContractInvitation)
+            .where(ContractInvitation.status == Status.PENDING,
+                   ContractInvitation.expires_at <= now)
+            .order_by(Contract.id).limit(limit)
+            .with_for_update(of=Contract, skip_locked=True)
+        )
+        contract_ids = list(db.scalars(query))
         count = 0
         for contract_id in contract_ids:
-            repository.lock_contract(db, contract_id)
             invitation = repository.get_pending(db, contract_id)
             if invitation is not None and _effective_status(invitation, now) == Status.EXPIRED:
                 invitation.status = Status.EXPIRED

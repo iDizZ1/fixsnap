@@ -7,7 +7,7 @@ from app.core.config import BACKEND_DIR
 from app.core.exceptions import ServiceUnavailableError
 
 
-class InvitationSettings(BaseSettings):
+class InvitationMaintenanceSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="INVITATION_",
         env_file=BACKEND_DIR / ".env",
@@ -17,6 +17,10 @@ class InvitationSettings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    rate_limit_retention_days: PositiveInt = 7
+
+
+class InvitationSettings(InvitationMaintenanceSettings):
     code_hmac_secret: SecretStr
     rate_limit_secret: SecretStr
     ttl_seconds: PositiveInt = 259200
@@ -27,7 +31,6 @@ class InvitationSettings(BaseSettings):
     redeem_phone_limit: PositiveInt = 5
     redeem_ip_limit: PositiveInt = 30
     redeem_window_seconds: PositiveInt = 900
-    rate_limit_retention_days: PositiveInt = 7
     link_base_url: HttpUrl | None = None
 
     @model_validator(mode="after")

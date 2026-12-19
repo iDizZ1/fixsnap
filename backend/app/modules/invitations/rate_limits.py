@@ -1,13 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from math import ceil
 
-from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import RateLimitedError
-from app.modules.invitations.config import InvitationSettings
+from app.db.maintenance import delete_batch
+from app.modules.invitations.config import InvitationMaintenanceSettings, InvitationSettings
 from app.modules.invitations.enums import InvitationRateScope as Scope
 from app.modules.invitations.models import InvitationRateLimit
 from app.modules.invitations.security import hash_subject
@@ -53,9 +53,14 @@ def consume_rate_limits(
         raise RateLimitedError(ceil((end - now).total_seconds()))
 
 
-def purge_rate_limits(db: Session, settings: InvitationSettings, now: datetime) -> int:
+def expired_rate_limits(settings: InvitationMaintenanceSettings, now: datetime):
     cutoff = now - timedelta(days=settings.rate_limit_retention_days)
-    result = db.execute(
-        delete(InvitationRateLimit).where(InvitationRateLimit.window_end <= cutoff),
-    )
-    return result.rowcount
+    return InvitationRateLimit.window_end <= cutoff
+
+
+def purge_rate_limits(
+    db: Session, settings: InvitationMaintenanceSettings, now: datetime, *,
+    limit: int | None = None,
+) -> int:
+    condition = expired_rate_limits(settings, now)
+    return delete_batch(db, InvitationRateLimit.__table__, condition, limit)
