@@ -18,6 +18,7 @@ from app.modules.contracts.models import Contract
 from app.modules.documents import sources
 from app.modules.inventory import revisions
 from app.modules.inventory.enums import InventoryStatus
+from app.modules.notifications import events as notifications
 
 
 def _finalize_move_in(
@@ -75,6 +76,9 @@ def sign_act(
                     _finalize_move_in(db, context, revision, now)
                 db.flush()
                 sources.enqueue_signed_act(db, revision.id)
+                notifications.publish(
+                    db, notifications.EventType.ACT_SIGNED, contract_id, revision.id,
+                )
             return service.result(db, context, act, revision)
     except IntegrityError as error:
         # Индекс БД остаётся последней защитой при записи из другого сервиса.

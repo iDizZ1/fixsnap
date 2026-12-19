@@ -11,6 +11,7 @@ from app.modules.checkout import view
 from app.modules.checkout.state import NotReady, State, load, require
 from app.modules.inventory.schemas import MAX_REVISION
 from app.modules.maintenance.models import ItemObservation
+from app.modules.notifications import events as notifications
 
 
 def ready(state):
@@ -69,6 +70,10 @@ def prepare(db, actor, contract, command):
             state="PREPARED",
         )
         db.add(revision)
+        notifications.publish(
+            db, notifications.EventType.ACT_READY_FOR_SIGNATURE, contract, revision.id,
+            actor_id=actor,
+        )
         return service.result(db, state.ctx, act, revision)
 
 

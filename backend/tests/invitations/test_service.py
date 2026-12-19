@@ -24,6 +24,7 @@ from app.modules.invitations.exceptions import (
 )
 from app.modules.invitations.models import ContractInvitation
 from app.modules.invitations.schemas import InvitationCredentials
+from app.modules.notifications.models import NotificationEvent, UserNotification
 from tests.invitations.helpers import IP, NEW_RECIPIENT_PHONE
 
 
@@ -91,6 +92,10 @@ def test_accept_is_atomic_and_bound_to_recipient(scenario, invitation_settings, 
         ContractParticipant.contract_id == contract.id,
     )).all())
     assert roles == {owner.id: ContractRole.OWNER, recipient.id: ContractRole.TENANT}
+    notice = db.scalars(select(NotificationEvent)).one()
+    assert (notice.event_type, notice.recipient_user_id, notice.aggregate_id) == (
+        "INVITATION_ACCEPTED", owner.id, issued.id,
+    )
 
 
 def test_resend_expired_and_revoke(scenario, invitation_settings, monkeypatch):
@@ -174,7 +179,8 @@ def test_expiration_maintenance_closes_only_due_invitations(scenario, invitation
     assert service.expire_invitations(db, issued.expires_at) == 0
 
 
-def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_settings):
+@pytest.mark.parametrize("failed_model", [ContractParticipant, UserNotification])
+def test_accept_rolls_back_on_write_failure(scenario, invitation_settings, failed_model):
     db, owner, recipient, _, contract, _ = scenario
     issued = service.issue_invitation(
         db, invitation_settings, owner, contract.id, recipient_phone=recipient.phone_e164,
@@ -183,8 +189,8 @@ def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_sett
     credentials = InvitationCredentials(token=issued.token)
 
     def fail_insert(session, _context, _instances):
-        if any(isinstance(item, ContractParticipant) for item in session.new):
-            raise RuntimeError("Тестовый сбой записи участника")
+        if any(isinstance(item, failed_model) for item in session.new):
+            raise RuntimeError("Тестовый сбой записи")
 
     event.listen(db, "before_flush", fail_insert)
     try:
@@ -194,6 +200,7 @@ def test_accept_rolls_back_if_participant_insert_fails(scenario, invitation_sett
         event.remove(db, "before_flush", fail_insert)
     assert db.get(ContractInvitation, issued.id).status == InvitationStatus.PENDING
     assert {item.role for item in contract.participants} == {ContractRole.OWNER}
+    assert db.scalar(select(NotificationEvent.id)) is None
     with pytest.raises(RateLimitedError):
         service.accept(db, settings, recipient, credentials, IP)
 

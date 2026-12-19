@@ -48,6 +48,35 @@ python -m uvicorn app.main:app --reload
 на localhost. Реальные пароли не коммитим; на стенде передаём `DATABASE_URL`
 через секреты окружения.
 
+## Уведомления
+
+После миграции авторизованные участники договора получают карточки во входящих.
+API под `/api/v1/notifications` поддерживает список (`GET /`, параметры
+`limit`, `offset`), счётчик (`GET /unread-count`) и отметку прочтения
+(`POST /{id}/read`, `POST /read-all`).
+
+Для локальной проверки фоновой доставки задайте в `.env`
+`NOTIFICATIONS_STUB_ENABLED=true` и `AUTH_ENV=development` или `test`.
+Перезапустите API и создайте новое событие, например отправьте опись на проверку.
+Из `backend/` запустите:
+
+```powershell
+python -m app.scripts.notification_worker --stub --once --limit 20
+python -m app.scripts.notifications remind-checkout
+python -m app.scripts.notifications retry <delivery-id>
+```
+
+`--poll` обрабатывает очередь непрерывно. Состояние `SIMULATED` означает
+локальное завершение без отправки. Повтор принимает ID задачи `FAILED` из
+`notification_deliveries` и сохраняет исходную карточку. Команда напоминаний
+работает и при выключенном stub. Запускайте её регулярно, чтобы захватить
+трёхдневное окно до выезда по часовому поясу квартиры.
+
+Перед включением примените `0011_notifications` через `python -m alembic upgrade head`.
+Для отката приложения остановите worker и команду напоминаний, затем верните
+предыдущую версию приложения с сохранением таблиц. Откат самой миграции
+удаляет карточки и историю локальной доставки.
+
 ## Проверка
 
 - Swagger: http://127.0.0.1:8000/docs

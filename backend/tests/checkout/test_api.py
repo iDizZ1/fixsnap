@@ -103,6 +103,14 @@ def test_checkout(active, db_session, media_client, auth_settings, dispute):
     post(prefix + "/reopen", tenant, 409, reason="Повтор")
     signed = sign(db, active.tenant.id, cid, act, auth_settings)
     assert signed.lifecycle_status == "ARCHIVED"
+    inbox = "/api/v1/notifications/"
+    expected_path = root + "/acts/" + str(act.id)
+    for headers, expected in (
+        (owner, {"ACT_SIGNED"}), (tenant, {"ACT_READY_FOR_SIGNATURE", "ACT_SIGNED"}),
+    ):
+        notices = client.get(inbox, headers=headers).json()["items"]
+        types = {n["event_type"] for n in notices if n["target"]["path"] == expected_path}
+        assert types == expected
     assert signed.act.finalized_checkout_version == version + 1
     assert signed.inventory_revision == revision
     assert client.get(url + "/deposit", headers=tenant).json()["is_final"]

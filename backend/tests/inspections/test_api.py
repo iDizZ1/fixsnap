@@ -31,6 +31,9 @@ def test_all_routes(active, db_session, media_client):
     response = client.post(base, headers=owner, json=body)
     assert response.status_code == 201, response.text
     url = base + "/" + response.json()["id"]
+    notices = client.get("/api/v1/notifications/", headers=tenant).json()["items"]
+    requested = [notice for notice in notices if notice["event_type"] == "INSPECTION_REQUESTED"]
+    assert len(requested) == 1 and requested[0]["target"]["path"] == url
     assert client.get(base, headers=tenant).json()["total"] == 1
     assert client.get(url, headers=tenant).json()["allowed_actions"] == ["START"]
     assert client.get(url + "/comparison", headers=owner).status_code == 409

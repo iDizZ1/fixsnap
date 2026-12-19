@@ -11,6 +11,7 @@ from app.modules.inventory.router import router as inventory_router
 from app.modules.invitations.router import router as invitations_router
 from app.modules.maintenance.router import router as maintenance_router
 from app.modules.media.router import router as media_router
+from app.modules.notifications.router import router as notifications_router
 from app.modules.properties.router import router as properties_router
 from app.modules.reviews.router import router as reviews_router
 from app.modules.users.router import router as users_router
@@ -32,3 +33,4 @@ api_router.include_router(inspections_router)
 api_router.include_router(checkout_router)
 
 api_router.include_router(documents_router)
+api_router.include_router(notifications_router)

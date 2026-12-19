@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import InvalidStateError, NotFoundError, ServiceUnavailableError
 from app.modules.acts.guards import require_review_mutable
-from app.modules.contracts.enums import ContractStatus
+from app.modules.contracts.enums import ContractRole, ContractStatus
 from app.modules.inventory import revisions
 from app.modules.inventory.enums import InventoryStatus, ItemCondition
 from app.modules.inventory.models import Inventory, InventoryItem, InventoryRoom
 from app.modules.inventory.schemas import MAX_SORT_ORDER
+from app.modules.notifications import events as notifications
 from app.modules.reviews import repository, schemas
 from app.modules.reviews.enums import Resolution, ReviewOrigin, ReviewStatus, RoundState
 from app.modules.reviews.exceptions import (
@@ -128,6 +129,10 @@ def submit(
                 },
             ) for item in items
         ])
+        notifications.publish(
+            db, notifications.EventType.INVENTORY_SUBMITTED, contract_id, review.id,
+            role=ContractRole.TENANT, actor_id=actor_id,
+        )
         return _round_result(review, revision)
 
 

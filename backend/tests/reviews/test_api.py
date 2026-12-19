@@ -103,6 +103,9 @@ def test_full_approval_and_history(db_session, scenario, ready, media_client, st
         review_id, revision, condition="EXCELLENT", name="Лампа",
     ))
     assert added.status_code == 201, added.text
+    notices = client.get("/api/v1/notifications/", headers=owner).json()["items"]
+    assert [notice["event_type"] for notice in notices] == ["REVIEW_RESPONSE_REQUIRED"] * 2
+    assert all(notice["target"]["object_id"] == review_id for notice in notices)
     revision += 1
     addition = added.json()
     added_id = addition["item_id"]

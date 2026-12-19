@@ -5,11 +5,19 @@ from sqlalchemy.exc import DBAPIError
 from app.modules.documents import repository, worker
 from app.modules.documents.config import DocumentSettings
 from app.modules.documents.models import ActDocument, DocumentStorageAttempt
+from app.modules.notifications.models import NotificationEvent
 
 
 def test_publish(signed, storage):
     factory, uid = signed
     assert worker.run_one(factory, storage) == "READY"
+    with factory() as db:
+        notifications = db.scalars(select(NotificationEvent).where(
+            NotificationEvent.event_type == "PDF_READY",
+        )).all()
+        assert len(notifications) == 2
+        assert {event.aggregate_id for event in notifications} == {uid}
+        assert len({event.recipient_user_id for event in notifications}) == 2
     with factory() as db:
         doc = db.get(ActDocument, uid)
         attempt = db.get(DocumentStorageAttempt, doc.final_attempt_id)
