@@ -1,0 +1,86 @@
+# Nginx перед API закрытого стенда. Подстановка только STAGING_DOMAIN/HTTPS_PORT.
+# В access log нет URI, query, адреса клиента, токенов, сертификатов и тела запроса.
+log_format fixsnap_safe 'request_id=$request_id status=$status duration=$request_time';
+
+limit_req_zone $binary_remote_addr zone=fixsnap_api:10m rate=20r/s;
+limit_req_zone $binary_remote_addr zone=fixsnap_auth:10m rate=3r/s;
+limit_conn_zone $binary_remote_addr zone=fixsnap_conn:10m;
+
+server {
+    listen 80 default_server;
+    server_name ${STAGING_DOMAIN};
+    access_log /dev/stdout fixsnap_safe;
+    error_log /dev/stderr crit;
+    if ($host != $server_name) { return 421; }
+    return 308 https://$server_name:${STAGING_HTTPS_PORT}$request_uri;
+}
+
+server {
+    listen 443 ssl default_server;
+    server_name ${STAGING_DOMAIN};
+    access_log /dev/stdout fixsnap_safe;
+    error_log /dev/stderr crit;
+    server_tokens off;
+
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+    # Пока OTP тестовый, доступ только по сертификатам команды.
+    ssl_client_certificate /etc/nginx/tls/clients-ca.pem;
+    ssl_verify_client on;
+    ssl_verify_depth 2;
+
+    if ($host != $server_name) { return 421; }
+
+    # Лимит изображения API — 10 МиБ, дополнительно разрешены поля multipart.
+    client_max_body_size 11m;
+    client_body_timeout 60s;
+    client_header_timeout 10s;
+    keepalive_timeout 15s;
+    send_timeout 60s;
+
+    add_header Strict-Transport-Security "max-age=86400" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Cache-Control "private, no-store" always;
+    add_header X-Request-ID $request_id always;
+
+    limit_req_status 429;
+    limit_conn_status 429;
+    limit_conn fixsnap_conn 16;
+    error_page 413 = @too_large;
+    error_page 429 = @rate_limited;
+
+    # Docker DNS: повторное разрешение адреса после пересоздания контейнера API.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver_timeout 5s;
+    set $fixsnap_upstream http://api:8000;
+
+    location ^~ /api/v1/auth/ {
+        limit_req zone=fixsnap_api burst=30 nodelay;
+        limit_req zone=fixsnap_auth burst=10 nodelay;
+        include /etc/nginx/fixsnap-proxy.inc;
+    }
+
+    location ^~ /api/v1/ {
+        limit_req zone=fixsnap_api burst=30 nodelay;
+        include /etc/nginx/fixsnap-proxy.inc;
+    }
+
+    location @too_large {
+        default_type application/json;
+        return 413 '{"error":{"code":"MEDIA_FILE_TOO_LARGE","message":"Запрос слишком большой","details":{}}}';
+    }
+
+    location @rate_limited {
+        default_type application/json;
+        add_header Retry-After "2" always;
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Cache-Control "private, no-store" always;
+        add_header X-Request-ID $request_id always;
+        return 429 '{"error":{"code":"RATE_LIMITED","message":"Слишком много запросов","details":{}}}';
+    }
+
+    location / { return 404; }
+}

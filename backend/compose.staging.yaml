@@ -30,7 +30,7 @@ x-backend: &backend
     AUTH_RATE_LIMIT_SECRET: ${AUTH_RATE_LIMIT_SECRET:?Укажите AUTH_RATE_LIMIT_SECRET}
     INVITATION_CODE_HMAC_SECRET: ${INVITATION_CODE_HMAC_SECRET:?Укажите INVITATION_CODE_HMAC_SECRET}
     INVITATION_RATE_LIMIT_SECRET: ${INVITATION_RATE_LIMIT_SECRET:?Укажите INVITATION_RATE_LIMIT_SECRET}
-    INVITATION_LINK_BASE_URL: https://${STAGING_DOMAIN}
+    INVITATION_LINK_BASE_URL: https://${STAGING_DOMAIN}:${STAGING_HTTPS_PORT:-443}
     STORAGE_BACKEND: local
     STORAGE_LOCAL_ROOT: /var/lib/fixsnap/storage
     STORAGE_IMAGE_MAX_BYTES: "10485760"
@@ -113,6 +113,38 @@ services:
       timeout: 6s
       retries: 5
       start_period: 30s
+
+  proxy:
+    image: nginx:1.28-alpine
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Укажите STAGING_DOMAIN}
+      STAGING_HTTPS_PORT: "${STAGING_HTTPS_PORT:-443}"
+      NGINX_ENVSUBST_FILTER: "^STAGING_(DOMAIN|HTTPS_PORT)$$"
+    volumes:
+      - ./ops/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./ops/nginx/proxy.inc:/etc/nginx/fixsnap-proxy.inc:ro
+      - ${STAGING_TLS_DIR:?Укажите STAGING_TLS_DIR}:/etc/nginx/tls:ro
+    ports:
+      - "${STAGING_BIND_IP:-127.0.0.1}:${STAGING_HTTP_PORT:-80}:80"
+      - "${STAGING_BIND_IP:-127.0.0.1}:${STAGING_HTTPS_PORT:-443}:443"
+    networks:
+      edge:
+        ipv4_address: ${STAGING_PROXY_IP:-172.30.94.2}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /var/cache/nginx:size=128m
+    healthcheck:
+      test: [CMD, nginx, -t, -q]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   documents:
     <<: *worker
