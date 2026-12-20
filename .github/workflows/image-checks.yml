@@ -1,0 +1,50 @@
+name: Container checks
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Container build and scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --pull --tag fixsnap-ci:${GITHUB_SHA} backend
+      - name: Scan image for fixed critical vulnerabilities
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: fixsnap-ci:${{ github.sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          scanners: vuln
+      - name: Generate SBOM
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: fixsnap-ci:${{ github.sha }}
+          format: cyclonedx
+          output: image-sbom.cdx.json
+          scanners: vuln
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-sbom-${{ github.sha }}
+          path: image-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 14
