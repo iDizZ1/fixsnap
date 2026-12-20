@@ -58,3 +58,19 @@ def test_host_has_no_wildcard_or_url():
     for value in ("*", "https://example.test", "example.test:443", "bad host"):
         with pytest.raises(ValidationError):
             DeploymentSettings(host=value)
+
+
+def test_staging_readiness_requires_expected_schema(staging_env):
+    from unittest.mock import Mock
+
+    from app.db.session import get_db
+
+    app = create_app()
+    db = Mock()
+    app.dependency_overrides[get_db] = lambda: db
+    with TestClient(app, base_url="https://fixsnap.staging.test") as client:
+        for versions in ([], ["0007_maintenance"], ["0011_notifications", "unexpected"]):
+            db.scalars.return_value = versions
+            assert client.get("/api/v1/ready").status_code == 503
+        db.scalars.return_value = ["0011_notifications"]
+        assert client.get("/api/v1/ready").status_code == 200

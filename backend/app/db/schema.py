@@ -1,5 +1,6 @@
 """Ожидаемая версия схемы из миграций той же сборки."""
 
+from functools import lru_cache
 from pathlib import Path
 
 from alembic.config import Config
@@ -16,6 +17,7 @@ def migration_config(path: Path) -> Config:
     return config
 
 
+@lru_cache(maxsize=8)
 def expected_head(path: Path) -> str:
     config = migration_config(path)
     return ScriptDirectory.from_config(config).get_current_head()

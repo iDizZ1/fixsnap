@@ -107,31 +107,93 @@ services:
       - "30"
     depends_on: *after-migrations
     networks: [backend, edge]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.api_health]
+      interval: 10s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
 
   documents:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, documents, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, documents, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, documents, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
     mem_limit: 3g
   notifications:
     <<: *worker
     # Можно исключить профиль, если локальная имитация выключена.
     profiles: [notification-stub]
-    command: [python, -m, app.scripts.background_workers, notifications, --poll, --stub]
+    command:
+      [python, -m, app.scripts.background_workers, notifications, --poll, --stub,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, notifications, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
   media-cleanup:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, media-cleanup, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, media-cleanup, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, media-cleanup, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
   document-cleanup:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, document-cleanup, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, document-cleanup, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, document-cleanup, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
   invitations:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, invitations, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, invitations, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, invitations, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
   auth-cleanup:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, auth-cleanup, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, auth-cleanup, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, auth-cleanup, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
   checkout-reminders:
     <<: *worker
-    command: [python, -m, app.scripts.background_workers, checkout-reminders, --poll]
+    command:
+      [python, -m, app.scripts.background_workers, checkout-reminders, --poll,
+       --heartbeat-file, /tmp/heartbeat.json]
+    healthcheck:
+      test: [CMD, python, -m, app.scripts.worker_health, checkout-reminders, /tmp/heartbeat.json]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 11m
 
 networks:
   backend:
