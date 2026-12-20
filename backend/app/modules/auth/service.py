@@ -13,7 +13,7 @@ from app.modules.auth.config import AuthSettings
 from app.modules.auth.enums import ChallengePurpose, DeliveryChannel, DeliveryStatus, RateLimitScope
 from app.modules.auth.errors import AuthError
 from app.modules.auth.models import AuthChallenge
-from app.modules.auth.otp_codes import select_random_code
+from app.modules.auth.otp_codes import select_otp_code, validate_demo_recipient
 from app.modules.auth.rate_limits import consume_rate_limit
 from app.modules.auth.security import generate_otp, make_code_hmac, normalize_phone
 from app.modules.auth.sessions import TokenPair, create_session
@@ -86,6 +86,7 @@ def _issue_login_code(
             db, scope=RateLimitScope.SEND_PHONE, subject=phone, secret=secret,
             limit=settings.send_phone_limit, window_seconds=settings.send_window_seconds, now=now,
         )
+        validate_demo_recipient(settings, phone)
         lock_key = hashlib.sha256(f"{purpose}:{phone}".encode()).digest()[:8]
         db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(lock_key, "big", signed=True))))
         previous = db.scalar(
@@ -107,19 +108,22 @@ def _issue_login_code(
             remaining = (previous.created_at + cooldown - now).total_seconds()
             if remaining > 0:
                 raise AuthError("RATE_LIMITED", retry_after=ceil(remaining))
-            if previous.consumed_at is None and previous.invalidated_at is None:
-                previous.invalidated_at = now
-                db.flush()
 
         otp_key = settings.otp_hmac_secret.get_secret_value().encode()
         challenge_id = uuid4()
-        code = select_random_code(
-            generate_otp,
+        code = select_otp_code(
+            settings, "login", generate_otp,
             lambda candidate: previous is not None and hmac.compare_digest(
                 previous.code_hmac,
                 make_code_hmac(otp_key, previous.id, phone, purpose, previous.channel, candidate),
             ),
         )
+        if (
+            previous is not None and previous.consumed_at is None
+            and previous.invalidated_at is None
+        ):
+            previous.invalidated_at = now
+            db.flush()
         expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
         db.add(AuthChallenge(
             id=challenge_id,
@@ -217,6 +221,7 @@ def verify_login_code(
             window_seconds=settings.verify_window_seconds, now=now,
         )
 
+        validate_demo_recipient(settings, phone)
         challenge = db.get(
             AuthChallenge, challenge_id, with_for_update=True, populate_existing=True,
         )
@@ -224,6 +229,7 @@ def verify_login_code(
         if (
             challenge is None
             or challenge.purpose != ChallengePurpose.LOGIN
+            or (challenge.provider == "demo" and settings.otp_provider != "demo")
             or challenge.channel != channel
             or challenge.delivery_status != DeliveryStatus.SENT
             or challenge.expires_at <= now

@@ -59,6 +59,21 @@ def auth_settings() -> AuthSettings:
     )
 
 
+@pytest.fixture
+def demo_settings(auth_settings: AuthSettings) -> AuthSettings:
+    # Fictional NANP 555-01xx numbers; these codes exist only in test fixtures.
+    return AuthSettings(
+        **(auth_settings.model_dump() | {
+            "otp_provider": "demo", "demo_enabled": True,
+            "demo_owner_phone": "+1 (202) 555-0101",
+            "demo_tenant_phone": "+12025550102",
+            "demo_login_codes": "012301,012302",
+            "demo_signature_codes": "023401,023402",
+        }),
+        _env_file=None,
+    )
+
+
 @pytest.fixture(scope="session")
 def postgres_engine() -> Iterator[Engine]:
     with _isolated_postgres_engine() as engine:

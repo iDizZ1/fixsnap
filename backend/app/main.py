@@ -16,7 +16,8 @@ from app.modules.media.http import MediaResponseMiddleware
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
-        if AuthEnvironment().env == "production":
+        auth = AuthEnvironment()
+        if auth.env == "production" or auth.otp_provider == "demo" or auth.demo_enabled:
             AuthSettings()
     except ValidationError:
         raise RuntimeError("Некорректная конфигурация авторизации") from None
