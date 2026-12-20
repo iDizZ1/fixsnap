@@ -8,11 +8,14 @@ import signal
 import subprocess
 import sys
 from dataclasses import asdict
+from pathlib import Path
 from subprocess import Popen
 from threading import Event
 from time import monotonic, time
 
+from app.core.deployment import DeploymentSettings, validate_deployment
 from app.modules.notifications.config import stub_enabled
+from app.scripts.worker_health import write_heartbeat
 
 INTERVALS = {
     "documents": 2, "notifications": 2, "media-cleanup": 60, "document-cleanup": 300,
@@ -30,6 +33,18 @@ def emit(event, **fields):
 def child(args):
     from app.scripts.worker_jobs import factory_for_workers, get_metrics, run_batch
 
+    deployment = DeploymentSettings()
+    if deployment.enabled:
+        from sqlalchemy import text
+
+        from app.db.schema import expected_head
+        from app.db.session import get_engine
+
+        with get_engine().connect() as connection:
+            if list(connection.scalars(text("SELECT version_num FROM alembic_version"))) != [
+                expected_head(deployment.alembic_config),
+            ]:
+                raise RuntimeError("Схема базы данных не готова")
     factory = factory_for_workers()
     if args.read_stats:
         print(json.dumps(get_metrics(args.job, factory)), flush=True)
@@ -101,6 +116,9 @@ def supervise(args):
     signal.signal(signal.SIGTERM, stop)
     cursor = None
     last_success = None
+    heartbeat = getattr(args, "heartbeat_file", None)
+    if heartbeat is not None:
+        write_heartbeat(heartbeat, args.job, last_success)
     while not stopped.is_set():
         started = monotonic()
         result, error = run_child(args, stopped, cursor)
@@ -116,7 +134,10 @@ def supervise(args):
             print(json.dumps(result), flush=True)
             return 0
         else:
-            last_success = int(time())
+            if result["errors"] == 0:
+                last_success = int(time())
+                if heartbeat is not None:
+                    write_heartbeat(heartbeat, args.job, last_success)
             cursor = result["next_cursor"]
             emit("worker_batch", job=args.job, counts=result["counts"], errors=result["errors"],
                  metrics=result["metrics"], last_success_at=last_success,
@@ -140,6 +161,8 @@ def main():
     mode.add_argument("--read-stats", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--after-id", help=argparse.SUPPRESS)
     parser.add_argument("--stub", action="store_true", help="Разрешить локальную имитацию")
+    parser.add_argument("--heartbeat-file", type=Path,
+                        help="Локальный файл последнего успешного цикла --poll")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--timeout", type=int, default=600, help="Срок выполнения пачки в секундах")
     parser.add_argument("--interval", type=int, help="Пауза после пустой пачки или ошибки")
@@ -149,6 +172,8 @@ def main():
     if not (1 <= args.limit <= 500 and 1 <= args.timeout <= 3600
             and 1 <= args.interval <= 3600):
         parser.error("Проверьте предел пачки (1–500) и интервалы (1–3600 с)")
+    if args.heartbeat_file is not None and not args.poll:
+        parser.error("Heartbeat доступен только в режиме --poll")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         diagnostic = args.stats or args.read_stats
@@ -156,6 +181,7 @@ def main():
             parser.error("Для обработки уведомлений нужен явно включённый локальный --stub")
         if args.run_batch or args.read_stats:
             return child(args)
+        validate_deployment(DeploymentSettings())
         return supervise(args)
     except Exception as error:
         emit("worker_error", job=args.job, code=type(error).__name__, errors=1)

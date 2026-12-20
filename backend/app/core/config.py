@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     )
 
     database_url: SecretStr
+    database_pool_size: PositiveInt = 5
+    database_max_overflow: int = Field(default=10, ge=0)
+    database_pool_timeout: PositiveInt = 30
 
     @field_validator("database_url")
     @classmethod

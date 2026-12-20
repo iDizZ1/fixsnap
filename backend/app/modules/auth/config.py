@@ -17,6 +17,12 @@ class AuthEnvironment(BaseSettings):
     )
 
     env: Literal["disabled", "development", "test", "production"] = "disabled"
+    allow_fake_otp_in_production: bool = False
+
+    def allows_fake_provider(self) -> bool:
+        return self.env in {"development", "test"} or (
+            self.env == "production" and self.allow_fake_otp_in_production
+        )
 
 
 class AuthMaintenanceSettings(AuthEnvironment):
@@ -55,8 +61,8 @@ class AuthSettings(AuthMaintenanceSettings):
         ]
         if any(len(key) < 32 for key in keys) or len(set(keys)) != len(keys):
             raise ValueError("Для авторизации нужны три разных секретных ключа от 32 байт")
-        if self.env not in {"development", "test"}:
-            raise ValueError("Тестовый провайдер доступен только в development и test")
+        if not self.allows_fake_provider():
+            raise ValueError("Тестовый провайдер запрещён без явного разрешения окружения")
         return self
 
 
