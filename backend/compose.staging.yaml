@@ -106,7 +106,10 @@ services:
       - --timeout-graceful-shutdown
       - "30"
     depends_on: *after-migrations
-    networks: [backend, edge]
+    networks:
+      backend:
+      edge:
+        ipv4_address: ${STAGING_API_IP:-172.30.94.3}
     healthcheck:
       test: [CMD, python, -m, app.scripts.api_health]
       interval: 10s

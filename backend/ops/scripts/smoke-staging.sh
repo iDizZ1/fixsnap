@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Проверяем только отдельный одноразовый проект и его синтетические данные.
-set -euo pipefail
+set -Eeuo pipefail
+
+trap 'result=$?; printf "Smoke: ошибка в строке %s, код %s\n" "$LINENO" "$result" >&2' ERR
 if [[ "${1:-}" != "--confirm-disposable" ]]; then
     echo "Укажите --confirm-disposable: будет создан и удалён отдельный тестовый стенд." >&2
     exit 2
@@ -58,6 +60,7 @@ STAGING_HTTPS_PORT=$https_port
 STAGING_TLS_DIR=$scratch/tls
 STAGING_EDGE_SUBNET=${SMOKE_EDGE_SUBNET:-172.30.95.0/28}
 STAGING_PROXY_IP=${SMOKE_PROXY_IP:-172.30.95.2}
+STAGING_API_IP=${SMOKE_API_IP:-172.30.95.3}
 FIXSNAP_IMAGE=$project:smoke
 POSTGRES_ADMIN_PASSWORD=$(openssl rand -hex 32)
 FIXSNAP_DB_PASSWORD=$password
@@ -77,7 +80,15 @@ client() {
         --cert "$scratch/client.pem" --key "$scratch/client.key" "$@"
 }
 base="https://$domain:$https_port"
-status() { client -o "$scratch/body" -w '%{http_code}' "$@"; }
+status() {
+    local http_status
+    http_status="$(client -o "$scratch/body" -w '%{http_code}' "$@")" || {
+        echo "Smoke: curl завершился с ошибкой" >&2
+        return 1
+    }
+    printf 'Smoke: HTTP %s\n' "$http_status" >&2
+    printf '%s' "$http_status"
+}
 wait_ready() {
     for ((attempt=0; attempt<90; attempt++)); do
         if [[ "$(status "$base/api/v1/ready" 2>/dev/null || true)" == 200 ]]; then return; fi
@@ -122,10 +133,27 @@ dd if=/dev/zero of="$scratch/oversized" bs=1M count=12 status=none
 [[ "$(status --header 'Content-Type: application/octet-stream' \
     --data-binary "@$scratch/oversized" "$base/api/v1/auth/sms/challenges")" == 413 ]]
 
-# Сервисы API и БД не имеют опубликованных портов.
-for service_port in 'api 8000' 'db 5432'; do
-    read -r service port <<< "$service_port"
-    [[ -z "$(compose port "$service" "$port" 2>/dev/null || true)" ]]
+# Проверяем реальные привязки портов контейнеров API и БД.
+for service in api db; do
+    container_id="$(compose ps -q "$service")"
+    if [[ -z "$container_id" ]]; then
+        echo "Smoke: контейнер $service не найден" >&2
+        exit 1
+    fi
+
+    docker inspect --format '{{json .HostConfig.PortBindings}}' "$container_id" |
+        python3 -c '
+import json
+import sys
+
+service = sys.argv[1]
+bindings = json.load(sys.stdin) or {}
+published = {port: values for port, values in bindings.items() if values}
+if published:
+    print(f"Smoke: у {service} опубликованы порты: {published}", file=sys.stderr)
+    sys.exit(1)
+print(f"Smoke: у {service} нет опубликованных портов", file=sys.stderr)
+' "$service"
 done
 
 compose stop db
