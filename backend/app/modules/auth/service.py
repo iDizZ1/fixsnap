@@ -13,6 +13,7 @@ from app.modules.auth.config import AuthSettings
 from app.modules.auth.enums import ChallengePurpose, DeliveryChannel, DeliveryStatus, RateLimitScope
 from app.modules.auth.errors import AuthError
 from app.modules.auth.models import AuthChallenge
+from app.modules.auth.otp_codes import select_random_code
 from app.modules.auth.rate_limits import consume_rate_limit
 from app.modules.auth.security import generate_otp, make_code_hmac, normalize_phone
 from app.modules.auth.sessions import TokenPair, create_session
@@ -111,12 +112,14 @@ def _issue_login_code(
                 db.flush()
 
         otp_key = settings.otp_hmac_secret.get_secret_value().encode()
-        challenge_id, code = uuid4(), generate_otp()
-        while previous is not None and hmac.compare_digest(
-            previous.code_hmac,
-            make_code_hmac(otp_key, previous.id, phone, purpose, previous.channel, code),
-        ):
-            code = generate_otp()
+        challenge_id = uuid4()
+        code = select_random_code(
+            generate_otp,
+            lambda candidate: previous is not None and hmac.compare_digest(
+                previous.code_hmac,
+                make_code_hmac(otp_key, previous.id, phone, purpose, previous.channel, candidate),
+            ),
+        )
         expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
         db.add(AuthChallenge(
             id=challenge_id,

@@ -19,6 +19,7 @@ from app.modules.acts.security import signature_code_hmac
 from app.modules.auth.config import AuthSettings
 from app.modules.auth.enums import DeliveryStatus, RateLimitScope
 from app.modules.auth.errors import AuthError
+from app.modules.auth.otp_codes import select_random_code
 from app.modules.auth.rate_limits import consume_rate_limit
 
 
@@ -111,11 +112,13 @@ def request_signature_code(
             SignatureChallenge.revision_id == revision_id, SignatureChallenge.actor_id == actor_id,
         ).order_by(SignatureChallenge.created_at.desc(), SignatureChallenge.id.desc()).limit(1))
         phone = actor_phone(context)
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        while previous is not None and hmac.compare_digest(
-            previous.code_hmac, _digest(settings, previous.id, revision, actor_id, phone, code),
-        ):
-            code = f"{secrets.randbelow(1_000_000):06d}"
+        code = select_random_code(
+            lambda: f"{secrets.randbelow(1_000_000):06d}",
+            lambda candidate: previous is not None and hmac.compare_digest(
+                previous.code_hmac,
+                _digest(settings, previous.id, revision, actor_id, phone, candidate),
+            ),
+        )
         repository.invalidate_challenges(db, revision_id, now, actor_id=actor_id)
         challenge_id = uuid4()
         expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
