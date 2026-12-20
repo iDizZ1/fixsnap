@@ -1,6 +1,7 @@
 import logging
 from typing import Annotated
 
+from alembic.util.exc import CommandError
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -35,7 +36,7 @@ def ready(request: Request, db: Annotated[Session, Depends(get_db)]) -> dict[str
                 expected_head(deployment.alembic_config),
             ]:
                 raise RuntimeError("Версия схемы отличается")
-        except (SQLAlchemyError, RuntimeError):
+        except (SQLAlchemyError, RuntimeError, CommandError, OSError):
             logger.warning("Схема базы данных не готова")
             raise ServiceUnavailableError("Схема базы данных не готова") from None
     return {"status": "ok", "database": "ok"}

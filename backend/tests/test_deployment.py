@@ -19,7 +19,7 @@ def staging_env(monkeypatch, tmp_path):
         "AUTH_RATE_LIMIT_SECRET": "r" * 32,
         "INVITATION_CODE_HMAC_SECRET": "i" * 32,
         "INVITATION_RATE_LIMIT_SECRET": "l" * 32,
-        "DATABASE_URL": "postgresql+psycopg://fixsnap:password@db/fixsnap_staging",
+        "DATABASE_URL": f"postgresql+psycopg://fixsnap:{'p' * 32}@db/fixsnap_staging",
         "STORAGE_BACKEND": "local",
         "STORAGE_LOCAL_ROOT": str(tmp_path),
     }
@@ -63,6 +63,7 @@ def test_host_has_no_wildcard_or_url():
 def test_staging_readiness_requires_expected_schema(staging_env):
     from unittest.mock import Mock
 
+    from app.db.schema import expected_head
     from app.db.session import get_db
 
     app = create_app()
@@ -72,5 +73,5 @@ def test_staging_readiness_requires_expected_schema(staging_env):
         for versions in ([], ["0007_maintenance"], ["0011_notifications", "unexpected"]):
             db.scalars.return_value = versions
             assert client.get("/api/v1/ready").status_code == 503
-        db.scalars.return_value = ["0011_notifications"]
+        db.scalars.return_value = [expected_head(DeploymentSettings().alembic_config)]
         assert client.get("/api/v1/ready").status_code == 200

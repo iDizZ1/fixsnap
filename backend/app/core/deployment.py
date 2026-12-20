@@ -56,7 +56,7 @@ def validate_deployment(settings: DeploymentSettings) -> None:
             raise ValueError("Повтор ключа")
         if (auth.env != "production" or not auth.allows_fake_provider()
                 or db.database != "fixsnap_staging" or db.username != "fixsnap"
-                or not db.password or os.getenv("TEST_DATABASE_URL")):
+                or len((db.password or "").encode()) < 32 or os.getenv("TEST_DATABASE_URL")):
             raise ValueError("Нарушена изоляция стенда")
         if storage.backend == "local" and (
             not storage.local_root.is_absolute()

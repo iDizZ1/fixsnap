@@ -26,6 +26,9 @@ def upgrade(settings: DeploymentSettings) -> None:
             raise RuntimeError("Другая миграция уже выполняется")
         connection.commit()
         try:
+            connection.execute(text("SET lock_timeout = '10s'"))
+            connection.execute(text("SET statement_timeout = '300s'"))
+            connection.commit()
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
             if MigrationContext.configure(connection).get_current_heads() != (head,):

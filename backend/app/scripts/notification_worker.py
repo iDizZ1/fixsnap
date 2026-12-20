@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     if not stub_enabled():
         parser.error(
-            "Для stub нужны NOTIFICATIONS_STUB_ENABLED=true и AUTH_ENV=development или test",
+            "Для stub нужны NOTIFICATIONS_STUB_ENABLED=true и разрешённый fake-режим",
         )
 
     logging.basicConfig(level=logging.INFO)

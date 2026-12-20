@@ -23,8 +23,8 @@ def test_failed_batch_does_not_refresh_heartbeat(monkeypatch, tmp_path):
     path = tmp_path / "heartbeat.json"
     monkeypatch.setattr(background_workers, "Event", lambda: stopped)
     monkeypatch.setattr(background_workers.signal, "signal", lambda *_: None)
-    monkeypatch.setattr(background_workers, "time", lambda: 100)
     calls = []
+    monkeypatch.setattr(background_workers, "time", lambda: 100 if len(calls) == 1 else 120)
 
     def batch(*_args):
         calls.append(None)
