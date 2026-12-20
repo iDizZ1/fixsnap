@@ -1,0 +1,108 @@
+name: Staging delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_ack:
+        description: 'Введите verified после проверки резервных копий БД и storage'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixsnap-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release checks
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/master' && inputs.backup_ack == 'verified'
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Require successful master checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 backend/ops/deploy/check-github-checks.py
+
+  publish:
+    name: Publish reviewed image
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Build exact release SHA
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          image="ghcr.io/${REPOSITORY,,}/fixsnap-backend:sha-${GITHUB_SHA}"
+          docker build --pull --tag "$image" backend
+          echo "IMAGE_TAG=$image" >> "$GITHUB_ENV"
+      - name: Scan release image
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: ${{ env.IMAGE_TAG }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          scanners: vuln
+      - name: Publish by SHA and record immutable digest
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE_TAG"
+          digest="$(docker image inspect "$IMAGE_TAG" --format '{{index .RepoDigests 0}}')"
+          [[ "$digest" == "ghcr.io/${REPOSITORY,,}/fixsnap-backend@sha256:"* ]]
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy closed staging
+    needs: publish
+    runs-on: [self-hosted, linux, fixsnap-staging]
+    environment: staging
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Deploy exact image digest
+        env:
+          FIXSNAP_IMAGE: ${{ needs.publish.outputs.image }}
+          RELEASE_SHA: ${{ github.sha }}
+          BACKUP_ACK: ${{ inputs.backup_ack }}
+          STAGING_HEALTH_URL: ${{ vars.STAGING_HEALTH_URL }}
+          STAGING_CA_FILE: ${{ vars.STAGING_CA_FILE }}
+          STAGING_CLIENT_CERT_FILE: ${{ vars.STAGING_CLIENT_CERT_FILE }}
+          STAGING_CLIENT_KEY_FILE: ${{ vars.STAGING_CLIENT_KEY_FILE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          bash backend/ops/deploy/deploy-staging.sh
