@@ -1,0 +1,89 @@
+name: Container checks
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container:
+    name: Container build and scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Сборка образа
+        run: docker build --pull --tag fixsnap-ci:${GITHUB_SHA} backend
+
+      - name: Сканирование образа (SARIF)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: fixsnap-ci:${{ github.sha }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+          scanners: vuln
+
+      - name: Загрузка SARIF в Code scanning
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+          category: container-image
+
+      - name: Сканирование образа (таблица в лог)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: fixsnap-ci:${{ github.sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+          scanners: vuln
+
+      - name: Загрузка отчёта Trivy
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy-results.sarif
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Одноразовый staging smoke
+        timeout-minutes: 15
+        working-directory: backend
+        run: bash ops/scripts/smoke-staging.sh --confirm-disposable
+
+      - name: Генерация SBOM
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: fixsnap-ci:${{ github.sha }}
+          format: cyclonedx
+          output: image-sbom.cdx.json
+          scanners: vuln
+
+      - name: Загрузка SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-sbom
+          path: image-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 14

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ci/setup-pipeline
+      - master
   pull_request:
     branches:
       - master
