@@ -165,6 +165,16 @@ def auth_client(db_session, auth_settings):
 
 
 @pytest.fixture
+def demo_client(db_session, demo_settings):
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_configured_auth_settings] = lambda: demo_settings
+    # Не подменяем get_otp_provider: проверяется реальная фабрика и адаптер.
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
 def before_documents(monkeypatch):
     """Воспроизводим подписание до появления очереди в исторических тестах отката."""
     from app.modules.documents import sources
