@@ -18,7 +18,8 @@ REQUIRED = {
 def pages(url, field, headers):
     for page in range(1, 21):
         separator = "&" if "?" in url else "?"
-        request = urllib.request.Request(f"{url}{separator}per_page=100&page={page}", headers=headers)
+        page_url = f"{url}{separator}per_page=100&page={page}"
+        request = urllib.request.Request(page_url, headers=headers)
         with urllib.request.urlopen(request, timeout=15) as response:
             rows = json.load(response)[field]
         yield from rows
@@ -36,6 +37,12 @@ def main():
     root = os.environ.get("GITHUB_API_URL", "https://api.github.com")
     headers = {"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
                "Accept": "application/vnd.github+json"}
+    branch_url = f"{root}/repos/{repo}/branches/master"
+    branch_request = urllib.request.Request(branch_url, headers=headers)
+    with urllib.request.urlopen(branch_request, timeout=15) as res:
+        if json.load(res)["commit"]["sha"] != sha:
+            print("SHA больше не является вершиной master", file=sys.stderr)
+            return 1
     base = f"{root}/repos/{repo}/actions"
     for workflow, required in REQUIRED.items():
         url = f"{base}/workflows/{workflow}/runs?head_sha={sha}&event=push&branch=master"
