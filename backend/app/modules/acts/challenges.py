@@ -19,6 +19,7 @@ from app.modules.acts.security import signature_code_hmac
 from app.modules.auth.config import AuthSettings
 from app.modules.auth.enums import DeliveryStatus, RateLimitScope
 from app.modules.auth.errors import AuthError
+from app.modules.auth.otp_codes import select_otp_code, validate_demo_recipient
 from app.modules.auth.rate_limits import consume_rate_limit
 
 
@@ -64,6 +65,15 @@ def _rate_limit(
         raise
 
 
+def _check_demo_recipient(db: Session, settings: AuthSettings, phone: str) -> None:
+    try:
+        validate_demo_recipient(settings, phone)
+    except AuthError:
+        # Сохраняем лимиты; challenge и прикладные данные ещё не изменены.
+        db.commit()
+        raise
+
+
 def _finish_delivery(db: Session, challenge_id: UUID, delivery: DeliveryResult) -> None:
     with service.mutation(db):
         challenge = db.get(
@@ -99,6 +109,8 @@ def request_signature_code(
         lock_key = hashlib.sha256(f"act-signature:{actor_id}".encode()).digest()[:8]
         db.execute(select(func.pg_advisory_xact_lock(int.from_bytes(lock_key, "big", signed=True))))
         _rate_limit(db, settings, actor_id, client_ip, verify=False)
+        phone = actor_phone(context)
+        _check_demo_recipient(db, settings, phone)
         now = datetime.now(UTC)
         latest = db.scalar(select(SignatureChallenge.created_at).where(
             SignatureChallenge.actor_id == actor_id,
@@ -110,12 +122,13 @@ def request_signature_code(
         previous = db.scalar(select(SignatureChallenge).where(
             SignatureChallenge.revision_id == revision_id, SignatureChallenge.actor_id == actor_id,
         ).order_by(SignatureChallenge.created_at.desc(), SignatureChallenge.id.desc()).limit(1))
-        phone = actor_phone(context)
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        while previous is not None and hmac.compare_digest(
-            previous.code_hmac, _digest(settings, previous.id, revision, actor_id, phone, code),
-        ):
-            code = f"{secrets.randbelow(1_000_000):06d}"
+        code = select_otp_code(
+            settings, "signature", lambda: f"{secrets.randbelow(1_000_000):06d}",
+            lambda candidate: previous is not None and hmac.compare_digest(
+                previous.code_hmac,
+                _digest(settings, previous.id, revision, actor_id, phone, candidate),
+            ),
+        )
         repository.invalidate_challenges(db, revision_id, now, actor_id=actor_id)
         challenge_id = uuid4()
         expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
@@ -151,6 +164,7 @@ def verify_signature_code(
 ) -> SignatureChallenge:
     """Проверяет код под lock; правильный код потребляет вызывающий сервис в своей транзакции."""
     _rate_limit(db, settings, context.actor_id, client_ip, verify=True)
+    _check_demo_recipient(db, settings, actor_phone(context))
     challenge = db.scalar(select(SignatureChallenge).where(
         SignatureChallenge.id == command.challenge_id,
         SignatureChallenge.revision_id == revision.id,

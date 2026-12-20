@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.integrations.otp.base import OtpProvider
+from app.integrations.otp.demo import DemoOtpProvider
 from app.integrations.otp.fake import FakeOtpProvider
 from app.modules.auth.config import AuthSettings
 from app.modules.auth.dependencies import (
@@ -15,6 +16,7 @@ from app.modules.auth.dependencies import (
     get_configured_auth_settings,
 )
 from app.modules.auth.enums import DeliveryChannel
+from app.modules.auth.errors import AuthError
 from app.modules.auth.http import AuthRoute
 from app.modules.auth.schemas import (
     ChallengeRequest,
@@ -39,8 +41,12 @@ ConfiguredAuth = Annotated[AuthSettings, Depends(get_configured_auth_settings)]
 Database = Annotated[Session, Depends(get_db)]
 
 
-def get_otp_provider(_settings: ConfiguredAuth) -> OtpProvider:
-    return FakeOtpProvider()
+def get_otp_provider(settings: ConfiguredAuth) -> OtpProvider:
+    if settings.otp_provider == "fake":
+        return FakeOtpProvider()
+    if settings.otp_provider == "demo":
+        return DemoOtpProvider(settings)
+    raise AuthError("SERVICE_UNAVAILABLE")
 
 
 def _client_ip(request: Request) -> str:
