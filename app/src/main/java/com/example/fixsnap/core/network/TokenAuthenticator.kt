@@ -1,6 +1,7 @@
 package com.example.fixsnap.core.network
 
 import com.example.fixsnap.core.session.SessionStore
+import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Request
 import okhttp3.Response
@@ -21,7 +22,7 @@ class TokenAuthenticator(
                 return response.request.newBuilder().header("Authorization", "Bearer $current").build()
             }
             val refresh = sessions.refreshToken() ?: return null
-            val token = runCatching { refreshClient.refresh(RefreshRequest(refresh)) }.getOrNull()
+            val token = runCatching { runBlocking { refreshClient.refresh(RefreshRequest(refresh)) } }.getOrNull()
                 ?: return null
             sessions.save(token.accessToken, token.refreshToken)
             return response.request.newBuilder().header("Authorization", "Bearer ${token.accessToken}").build()
