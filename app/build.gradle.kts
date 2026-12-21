@@ -40,14 +40,6 @@ android {
         buildConfig = true
     }
 
-    buildTypes {
-        debug {
-            buildConfigField("String", "FIXSNAP_API_BASE_URL", "\"http://10.0.2.2:8000/\"")
-        }
-        release {
-            buildConfigField("String", "FIXSNAP_API_BASE_URL", "\"https://staging.invalid/\"")
-        }
-    }
 }
 
 dependencies {
