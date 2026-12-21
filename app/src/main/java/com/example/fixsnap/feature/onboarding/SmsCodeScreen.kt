@@ -42,6 +42,10 @@ fun SmsCodeScreen(state: SmsCodeUiState, onAction: (SmsCodeAction) -> Unit, modi
             }
             Spacer(Modifier.height(Spacing.X8))
             CodeCells(state.code, expired = false)
+            state.error?.let { error ->
+                Spacer(Modifier.height(Spacing.X2))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Spacer(Modifier.height(Spacing.X6))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.X2)) {

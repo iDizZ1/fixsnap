@@ -58,12 +58,16 @@ fun PhoneLoginScreen(state: PhoneLoginUiState, onAction: (PhoneLoginAction) -> U
                 }
             }
             Spacer(Modifier.height(Spacing.X5))
+            state.error?.let { error ->
+                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(Spacing.X2))
+            }
             Row(Modifier.clickable { onAction(PhoneLoginAction.ToggleConsent) }, horizontalArrangement = Arrangement.spacedBy(Spacing.X3)) {
                 Icon(if (state.consent) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, null, tint = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.onboarding_consent), style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(Spacing.X6))
-            PrimaryButton(stringResource(R.string.onboarding_send_code), { onAction(PhoneLoginAction.GetCode) }, enabled = state.consent && state.phone.count(Char::isDigit) == 10)
+            PrimaryButton(stringResource(if (state.loading) R.string.onboarding_loading else R.string.onboarding_send_code), { onAction(PhoneLoginAction.GetCode) }, enabled = state.consent && state.phone.count(Char::isDigit) == 10 && !state.loading)
         }
     }
 }
