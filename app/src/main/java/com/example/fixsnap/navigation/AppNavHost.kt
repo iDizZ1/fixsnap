@@ -2,6 +2,7 @@ package com.example.fixsnap.navigation
 
 import com.example.fixsnap.domain.model.ContractStatus
 import com.example.fixsnap.core.AppDependencies
+import com.example.fixsnap.data.properties.toCardData
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.example.fixsnap.feature.properties.CameraTask
