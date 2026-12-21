@@ -4,6 +4,8 @@ package com.example.fixsnap.feature.onboarding
 data class PhoneLoginUiState(
     val phone: String,
     val consent: Boolean,
+    val loading: Boolean = false,
+    val error: String? = null,
 )
 
 sealed interface PhoneLoginAction {
