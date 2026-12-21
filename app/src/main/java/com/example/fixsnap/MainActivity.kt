@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
                     AppNavHost(
                         modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
                         dependencies = dependencies,
+                        startDestination = if (dependencies.hasSession) com.example.fixsnap.navigation.Routes.PROPERTIES else com.example.fixsnap.navigation.Routes.ONBOARDING,
                     )
                 }
             }

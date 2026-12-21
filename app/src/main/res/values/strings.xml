@@ -253,6 +253,7 @@
     <string name="onboarding_sample_phone">916 123-45-67</string>
     <string name="onboarding_consent">Соглашаюсь с условиями сервиса\nи обработкой персональных данных</string>
     <string name="onboarding_send_code">Получить код</string>
+    <string name="onboarding_loading">Загрузка…</string>
     <string name="onboarding_key_2">АБВГ</string>
     <string name="onboarding_key_3">ДЕЖЗ</string>
     <string name="onboarding_key_4">ИЙКЛ</string>
