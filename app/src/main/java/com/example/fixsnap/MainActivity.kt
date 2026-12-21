@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import com.example.fixsnap.navigation.AppNavHost
+import com.example.fixsnap.core.AppDependencies
+import androidx.compose.runtime.remember
 import com.example.fixsnap.ui.theme.FixsnapTheme
 
 class MainActivity : ComponentActivity() {
@@ -21,7 +23,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             FixsnapTheme {
                 Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
-                    AppNavHost(modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding))
+                    val dependencies = remember { AppDependencies(this@MainActivity) }
+                    AppNavHost(
+                        modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+                        dependencies = dependencies,
+                    )
                 }
             }
         }

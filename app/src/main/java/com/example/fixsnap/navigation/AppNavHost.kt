@@ -1,6 +1,9 @@
 package com.example.fixsnap.navigation
 
 import com.example.fixsnap.domain.model.ContractStatus
+import com.example.fixsnap.core.AppDependencies
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.fixsnap.feature.properties.CameraTask
 import com.example.fixsnap.feature.properties.PropertiesAction
 import com.example.fixsnap.feature.properties.PropertiesPreviewData
@@ -47,13 +50,20 @@ import androidx.navigation.navArgument
 fun AppNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
-    startDestination: String = Routes.ONBOARDING
+    startDestination: String = Routes.ONBOARDING,
+    dependencies: AppDependencies? = null,
 ) {
     var role by rememberSaveable { mutableStateOf(Role.OWNER) }
     var returningUser by rememberSaveable { mutableStateOf(false) }
     var gardenSigned by rememberSaveable { mutableStateOf(false) }
     val samplePhone = PhoneLoginPreviewData.sample()
     var phone by rememberSaveable { mutableStateOf(samplePhone.phone) }
+    var challengeId by rememberSaveable { mutableStateOf<String?>(null) }
+    var phoneLoading by rememberSaveable { mutableStateOf(false) }
+    var phoneError by rememberSaveable { mutableStateOf<String?>(null) }
+    var codeLoading by rememberSaveable { mutableStateOf(false) }
+    var codeError by rememberSaveable { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     NavHost(
         navController = navController,
@@ -87,11 +97,30 @@ fun AppNavHost(
         }
         composable(Routes.PHONE_LOGIN) {
             var consent by rememberSaveable { mutableStateOf(samplePhone.consent) }
-            PhoneLoginScreen(PhoneLoginUiState(phone, consent), { action ->
+            PhoneLoginScreen(PhoneLoginUiState(phone, consent, phoneLoading, phoneError), { action ->
                 when (action) {
                     PhoneLoginAction.Back -> navController.popBackStack()
                     PhoneLoginAction.ToggleConsent -> consent = !consent
-                    PhoneLoginAction.GetCode -> navController.navigate(Routes.SMS_CODE)
+                    PhoneLoginAction.GetCode -> {
+                        if (dependencies == null) {
+                            navController.navigate(Routes.SMS_CODE)
+                        } else {
+                            phoneLoading = true
+                            phoneError = null
+                            coroutineScope.launch {
+                                runCatching { dependencies.authRepository.issue(phone) }
+                                    .onSuccess { response ->
+                                        challengeId = response.challengeId
+                                        phoneLoading = false
+                                        navController.navigate(Routes.SMS_CODE)
+                                    }
+                                    .onFailure { error ->
+                                        phoneLoading = false
+                                        phoneError = error.message ?: "Не удалось отправить код"
+                                    }
+                            }
+                        }
+                    }
                     is PhoneLoginAction.Key -> {
                         val digits = phone.filter(Char::isDigit)
                         val next = action.digit?.let { (digits + it).take(10) } ?: digits.dropLast(1)
@@ -111,15 +140,39 @@ fun AppNavHost(
         composable(Routes.SMS_CODE) {
             val sample = SmsCodePreviewData.sample()
             var code by rememberSaveable { mutableStateOf(sample.code) }
-            SmsCodeScreen(SmsCodeUiState(code, stringResource(R.string.onboarding_sms_sent, phone)), { action ->
+            SmsCodeScreen(SmsCodeUiState(code, stringResource(R.string.onboarding_sms_sent, phone), codeLoading, codeError), { action ->
                 when (action) {
                     SmsCodeAction.Back, SmsCodeAction.EditPhone -> navController.popBackStack()
                     is SmsCodeAction.Key -> {
                         val next = action.digit?.let { code + it } ?: code.dropLast(1)
-                        if (next.length < 6) code = next
-                        else if (returningUser) navController.navigate(Routes.PROPERTIES) {
-                            popUpTo(navController.graph.id)
-                        } else navController.navigate(Routes.NAME)
+                        if (next.length < 6 || dependencies == null) {
+                            code = next
+                            if (dependencies == null && next.length == 6) {
+                                if (returningUser) navController.navigate(Routes.PROPERTIES) { popUpTo(navController.graph.id) }
+                                else navController.navigate(Routes.NAME)
+                            }
+                        } else if (next.length == 6 && !codeLoading) {
+                            code = next
+                            val id = challengeId
+                            if (id == null) {
+                                codeError = "Сессия входа истекла"
+                            } else {
+                                codeLoading = true
+                                codeError = null
+                                coroutineScope.launch {
+                                    runCatching { dependencies.authRepository.verify(id, next) }
+                                        .onSuccess { response ->
+                                            codeLoading = false
+                                            if (response.isNewUser) navController.navigate(Routes.NAME)
+                                            else navController.navigate(Routes.PROPERTIES) { popUpTo(navController.graph.id) }
+                                        }
+                                        .onFailure { error ->
+                                            codeLoading = false
+                                            codeError = error.message ?: "Неверный код"
+                                        }
+                                }
+                            }
+                        }
                     }
                 }
             })
