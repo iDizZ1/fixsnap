@@ -56,6 +56,7 @@ def auth_settings() -> AuthSettings:
         jwt_secret="j" * 32,
         otp_hmac_secret="o" * 32,
         rate_limit_secret="r" * 32,
+        _env_file=None,
     )
 
 
