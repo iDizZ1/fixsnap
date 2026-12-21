@@ -21,11 +21,18 @@ class AuthInterceptor(private val sessions: SessionStore) : Interceptor {
 }
 
 object ApiClient {
+    private fun createRefreshClient(): FixsnapApi = Retrofit.Builder()
+        .baseUrl(BuildConfig.FIXSNAP_API_BASE_URL)
+        .client(OkHttpClient.Builder().build())
+        .addConverterFactory(GsonConverterFactory.create(Gson()))
+        .build().create(FixsnapApi::class.java)
+
     fun create(sessions: SessionStore): FixsnapApi {
         val logging = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
         val client = OkHttpClient.Builder()
             .addInterceptor(AuthInterceptor(sessions))
             .addInterceptor(logging)
+            .authenticator(TokenAuthenticator(sessions, createRefreshClient()))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
