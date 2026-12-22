@@ -3,9 +3,13 @@ package com.example.fixsnap.core.network
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Multipart
+import retrofit2.http.Part
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 
 interface FixsnapApi {
     @POST("api/v1/auth/sms/challenges")
@@ -70,4 +74,24 @@ interface FixsnapApi {
 
     @POST("api/v1/notifications/read-all")
     suspend fun readAllNotifications(): Response<Unit>
+
+    @Multipart
+    @POST("api/v1/contracts/{contractId}/inventory/items/{itemId}/photos")
+    suspend fun uploadItemPhoto(
+        @Path("contractId") contractId: String,
+        @Path("itemId") itemId: String,
+        @Part file: MultipartBody.Part,
+        @Part("client_upload_id") clientUploadId: RequestBody,
+        @Part("expected_revision") expectedRevision: RequestBody,
+        @Part("source") source: RequestBody,
+    ): Map<String, Any?>
+
+    @POST("api/v1/contracts/{contractId}/invitations")
+    suspend fun issueInvitation(@Path("contractId") contractId: String, @Body body: InvitationCredentials): InvitationIssuedDto
+
+    @POST("api/v1/invitations/preview")
+    suspend fun previewInvitation(@Body body: InvitationCredentials): InvitationPreviewDto
+
+    @POST("api/v1/invitations/accept")
+    suspend fun acceptInvitation(@Body body: InvitationCredentials): InvitationAcceptedDto
 }
