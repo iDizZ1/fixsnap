@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">fixsnap</string>
+    <string name="properties_remote_address">Объект загружен с сервера</string>
+    <string name="properties_remote_detail">Данные синхронизированы</string>
 
     <!-- 00 · UI Kit & General Components -->
     <string name="uikit_title">Слепок — UI-кит</string>

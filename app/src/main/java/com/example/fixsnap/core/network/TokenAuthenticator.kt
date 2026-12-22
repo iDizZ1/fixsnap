@@ -1,11 +1,11 @@
 package com.example.fixsnap.core.network
 
 import com.example.fixsnap.core.session.SessionStore
-import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
+import kotlinx.coroutines.runBlocking
 
 class TokenAuthenticator(
     private val sessions: SessionStore,
