@@ -21,7 +21,7 @@ class TokenAuthenticator(
                 return response.request.newBuilder().header("Authorization", "Bearer $current").build()
             }
             val refresh = sessions.refreshToken() ?: return null
-            val token = runCatching { refreshClient.refresh(RefreshRequest(refresh)) }.getOrNull()
+            val token = runCatching { runBlocking { refreshClient.refresh(RefreshRequest(refresh)) } }.getOrNull()
                 ?: return null
             sessions.save(token.accessToken, token.refreshToken)
             return response.request.newBuilder().header("Authorization", "Bearer ${token.accessToken}").build()
