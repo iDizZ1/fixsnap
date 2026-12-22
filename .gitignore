@@ -14,3 +14,10 @@
 .cxx
 local.properties
 backend/.env.demo
+
+# Local mTLS credentials
+*.p12
+*.pfx
+*.key
+client.pem
+server-ca.pem
