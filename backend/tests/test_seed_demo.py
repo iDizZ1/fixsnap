@@ -63,3 +63,10 @@ def test_seed_does_not_replace_users(db_session: Session) -> None:
         seed_demo(db_session)
     assert db_session.scalar(select(func.count()).select_from(User)) == 1
     assert db_session.scalar(select(func.count()).select_from(Contract)) == 0
+
+
+def test_seed_uses_configured_phones(db_session: Session) -> None:
+    phones = ("+79165845001", "+79065234535")
+    assert seed_demo(db_session, phones)
+    assert set(db_session.scalars(select(User.phone_e164))) == set(phones)
+    assert not seed_demo(db_session, phones)

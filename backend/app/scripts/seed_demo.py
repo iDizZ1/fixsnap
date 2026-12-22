@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_session_factory
+from app.modules.auth.config import AuthEnvironment, AuthSettings
 from app.modules.contracts.enums import ContractRole
 from app.modules.contracts.models import Contract, ContractParticipant
 from app.modules.inventory.enums import ItemCondition
@@ -19,22 +20,21 @@ from app.modules.users.models import User
 
 DEMO_CONTRACT_ID = UUID("92c1f5a1-f3c9-4c7b-87b6-209d77b1fc01")
 DEMO_SECOND_CONTRACT_ID = UUID("92c1f5a1-f3c9-4c7b-87b6-209d77b1fc02")
-DEMO_PHONES = ("+12025550101", "+12025550102")
+DEMO_PHONES = ("+79165845001", "+79065234535")
 
-
-def seed_demo(session: Session) -> bool:
+def seed_demo(session: Session, phones: tuple[str, str] = DEMO_PHONES) -> bool:
     """Создаём два черновика одной квартиры. Существующие данные не меняем."""
     if session.get(Contract, DEMO_CONTRACT_ID) is not None:
         return False
     existing_user = session.scalar(
-        select(User.id).where(User.phone_e164.in_(DEMO_PHONES)).limit(1),
+        select(User.id).where(User.phone_e164.in_(phones)).limit(1),
     )
     if existing_user is not None:
         raise ValueError("Демонстрационные номера уже заняты. Данные не изменены.")
 
     now = datetime.now(UTC)
-    owner = User(phone_e164=DEMO_PHONES[0], phone_verified_at=now, full_name="Демо Владелец")
-    tenant = User(phone_e164=DEMO_PHONES[1], phone_verified_at=now, full_name="Демо Арендатор")
+    owner = User(phone_e164=phones[0], phone_verified_at=now, full_name="Демо Владелец")
+    tenant = User(phone_e164=phones[1], phone_verified_at=now, full_name="Демо Арендатор")
     property_ = Property(
         manager=owner,
         city="Москва",
@@ -93,9 +93,13 @@ def main(argv: list[str] | None = None) -> None:
     # Не создаём фиктивные подтверждённые аккаунты на стенде или в рабочей БД.
     if url.host not in {"localhost", "127.0.0.1", "::1"} or url.database != "fixsnap" or url.query:
         raise SystemExit("Демо разрешено только для локальной БД fixsnap без параметров URL.")
+    phones = DEMO_PHONES
+    if AuthEnvironment().otp_provider == "demo":
+        auth = AuthSettings()
+        phones = (auth.demo_owner_phone.get_secret_value(), auth.demo_tenant_phone.get_secret_value())
     try:
         with get_session_factory().begin() as session:
-            created = seed_demo(session)
+            created = seed_demo(session, phones)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     except SQLAlchemyError:
