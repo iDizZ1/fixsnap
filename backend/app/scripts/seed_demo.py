@@ -96,7 +96,10 @@ def main(argv: list[str] | None = None) -> None:
     phones = DEMO_PHONES
     if AuthEnvironment().otp_provider == "demo":
         auth = AuthSettings()
-        phones = (auth.demo_owner_phone.get_secret_value(), auth.demo_tenant_phone.get_secret_value())
+        phones = (
+            auth.demo_owner_phone.get_secret_value(),
+            auth.demo_tenant_phone.get_secret_value(),
+        )
     try:
         with get_session_factory().begin() as session:
             created = seed_demo(session, phones)
