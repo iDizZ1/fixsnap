@@ -23,6 +23,14 @@ android {
         debug {
             buildConfigField("String", "FIXSNAP_API_BASE_URL", "\"http://10.0.2.2:8000/\"")
         }
+        create("staging") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".staging"
+            matchingFallbacks += listOf("debug")
+            val port = providers.gradleProperty("stagingPort").orElse("443").get().toInt()
+            require(port in 1..65535)
+            buildConfigField("String", "FIXSNAP_API_BASE_URL", "\"https://fixsnap.staging.test:$port/\"")
+        }
         release {
             buildConfigField("String", "FIXSNAP_API_BASE_URL", "\"https://staging.invalid/\"")
             optimization {
