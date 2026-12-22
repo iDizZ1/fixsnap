@@ -87,7 +87,7 @@ interface FixsnapApi {
     ): Map<String, Any?>
 
     @POST("api/v1/contracts/{contractId}/invitations")
-    suspend fun issueInvitation(@Path("contractId") contractId: String, @Body body: InvitationCredentials): InvitationIssuedDto
+    suspend fun issueInvitation(@Path("contractId") contractId: String, @Body body: InvitationCreateRequest): InvitationIssuedDto
 
     @POST("api/v1/invitations/preview")
     suspend fun previewInvitation(@Body body: InvitationCredentials): InvitationPreviewDto

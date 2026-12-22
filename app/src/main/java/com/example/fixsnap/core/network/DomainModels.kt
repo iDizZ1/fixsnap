@@ -50,3 +50,16 @@ data class DocumentListDto(val items: List<DocumentDto> = emptyList(), val total
 data class DocumentRequest(@SerializedName("template_version") val templateVersion: String)
 data class NotificationDto(val id: String, val title: String? = null, val body: String? = null, @SerializedName("is_read") val isRead: Boolean = false)
 data class NotificationListDto(val items: List<NotificationDto> = emptyList(), val total: Int = 0)
+
+
+data class InvitationCreateRequest(@SerializedName("recipient_phone") val recipientPhone: String)
+data class InvitationCredentials(val code: String? = null, val token: String? = null)
+data class InvitationIssuedDto(
+    val id: String,
+    val code: String,
+    val token: String,
+    @SerializedName("invite_url") val inviteUrl: String? = null,
+    @SerializedName("expires_at") val expiresAt: String? = null,
+)
+data class InvitationPreviewDto(@SerializedName("invitation_id") val invitationId: String, val city: String, @SerializedName("expires_at") val expiresAt: String)
+data class InvitationAcceptedDto(@SerializedName("invitation_id") val invitationId: String, @SerializedName("contract_id") val contractId: String, @SerializedName("property_id") val propertyId: String, val role: String)
